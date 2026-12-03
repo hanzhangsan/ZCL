@@ -1,0 +1,73 @@
+name: Publish verified ZCL Debug preview
+on:
+  push:
+    branches: [ci/zcl-debug-publish]
+    paths: ['.github/workflows/zcl-debug-publish.yml']
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: zcl-debug-preview-47050870698
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      BUILD_RUN: '47050870698'
+      BUILD_SHA: '9f09740c6bb0285a37bee82bc4b464f384bc6503'
+      RELEASE_TAG: 'v0.3.0-debug-ci.47050870698'
+    steps:
+      - name: Require the exact successful Debug build
+        run: |
+          for attempt in $(seq 1 80); do
+            status=$(gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN" --jq .status)
+            if [ "$status" = completed ]; then break; fi
+            sleep 15
+          done
+          gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN" | jq -e \
+            --arg sha "$BUILD_SHA" --arg repo "$GH_REPO" \
+            '.head_sha == $sha and .head_repository.full_name == $repo and
+             .head_branch == "ci/zcl-debug-release" and
+             .path == ".github/workflows/zcl-debug.yml" and
+             .status == "completed" and .conclusion == "success"'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ZCL-android-arm64-debug
+          path: dist
+          github-token: ${{ github.token }}
+          run-id: '47050870698'
+      - name: Verify the handoff and publish a Debug prerelease
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s dist/app-debug.apk
+          test "$(find dist -type f | wc -l)" -eq 1
+          unzip -tq dist/app-debug.apk
+          mv dist/app-debug.apk dist/ZCL-v0.3.0-debug-arm64-v8a.apk
+          (cd dist && sha256sum ZCL-v0.3.0-debug-arm64-v8a.apk > SHA256SUMS)
+          cat > release-notes.md <<'NOTES'
+          GitHub-hosted Debug build for Android ARM64. This experimental prerelease is not a production update. CI passed input regression, APK signature and alignment checks, and runtime file checks. Gameplay, Vulkan, touch controls, and modpack compatibility have not been tested on a physical device for this build.
+          
+          This APK uses a CI debug signing key. It cannot replace an existing installation signed with another key. Keep the existing installation and its data; use a separate test device or profile. Minecraft binaries and game assets are not included.
+          
+          ### Third-party runtime source and notices
+          - Android OpenJDK 25 bootstrap: [OpenJDK base source](https://github.com/openjdk/jdk25u/tree/1775ea114f649f0314e4e43eb6c802ff16dfab7c) and [Android patches and build scripts](https://github.com/MojoLauncher/android-openjdk-build-17-25/tree/1e90171cce3eca93c14c6ec59811bd88a9792f34). Component notices are in the APK's Java runtime archive.
+          - LWJGL 3.4.3 and selected Android native dependencies: [matching source recipe and patches](https://github.com/Aotium/BuildNatives4Android/tree/9b2d32ba232f427c659800f7ae6edf2d039712fe), including the pinned OpenAL Soft/Oboe sources in the build script. Component notices accompany the binary in the APK.
+          - LWJGL VMA is rebuilt using [LWJGL 3.4.3 source](https://github.com/LWJGL/lwjgl3/tree/30fac9b95f99cda97312232be25ba55297bf9951) and the static Vulkan dispatch patch recorded in the ZCL build workflow.
+          - SDL3: [source](https://github.com/libsdl-org/SDL/tree/f00dc919ca35b9756316e86c4777392de442f9b2). FreeType: [2.15.0 source archive](https://download.savannah.gnu.org/releases/freetype/freetype-2.15.0.tar.xz).
+          NOTES
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "The release tag already exists; not overwriting it." >&2
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" dist/ZCL-v0.3.0-debug-arm64-v8a.apk dist/SHA256SUMS \
+            --target "$BUILD_SHA" --title 'ZCL 0.3.0 Debug · GitHub Actions preview' \
+            --notes-file release-notes.md --prerelease --latest=false
+          gh release view "$RELEASE_TAG" --json url,isDraft,isPrerelease,assets --jq \
+            'select(.isPrerelease and (.isDraft | not) and (([.assets[].name] | sort) == ["SHA256SUMS","ZCL-v0.3.0-debug-arm64-v8a.apk"])) | .url' | grep '^https://github.com/'
