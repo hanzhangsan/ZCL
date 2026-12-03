@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: zcl-debug-preview-47050870698
+  group: zcl-debug-preview-47051032746
   cancel-in-progress: false
 
 jobs:
@@ -19,9 +19,9 @@ jobs:
     env:
       GH_REPO: ${{ github.repository }}
       GH_TOKEN: ${{ github.token }}
-      BUILD_RUN: '47050870698'
-      BUILD_SHA: '9f09740c6bb0285a37bee82bc4b464f384bc6503'
-      RELEASE_TAG: 'v0.3.0-debug-ci.47050870698'
+      BUILD_RUN: '47051032746'
+      BUILD_SHA: '4cb7c250eb0093987ad5ece6d39bc58912ae0376'
+      RELEASE_TAG: 'v0.3.0-debug-ci.47051032746'
     steps:
       - name: Require the exact successful Debug build
         run: |
@@ -41,7 +41,7 @@ jobs:
           name: ZCL-android-arm64-debug
           path: dist
           github-token: ${{ github.token }}
-          run-id: '47050870698'
+          run-id: '47051032746'
       - name: Verify the handoff and publish a Debug prerelease
         shell: bash
         run: |
@@ -49,6 +49,16 @@ jobs:
           test -s dist/app-debug.apk
           test "$(find dist -type f | wc -l)" -eq 1
           unzip -tq dist/app-debug.apk
+          native=$(mktemp -d)
+          unzip -q dist/app-debug.apk 'lib/arm64-v8a/*.so' -d "$native"
+          for so in "$native"/lib/arm64-v8a/*.so; do
+            readelf -h "$so" | grep -Eq 'Machine:[[:space:]]+AArch64'
+            alignments=$(readelf -Wl "$so" | awk '$1 == "LOAD" { print $NF }')
+            test -n "$alignments"
+            for alignment in $alignments; do
+              if (( alignment < 16384 )); then echo "Bad ELF alignment: $so ($alignment)" >&2; exit 1; fi
+            done
+          done
           mv dist/app-debug.apk dist/ZCL-v0.3.0-debug-arm64-v8a.apk
           (cd dist && sha256sum ZCL-v0.3.0-debug-arm64-v8a.apk > SHA256SUMS)
           cat > release-notes.md <<'NOTES'
