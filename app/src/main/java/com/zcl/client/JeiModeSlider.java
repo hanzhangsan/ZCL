@@ -1,12 +1,8 @@
 package com.zcl.client;
 
 import android.animation.ValueAnimator;
-import android.content.Context;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.RectF;
 import android.os.Build;
 import android.view.View;
 import android.view.animation.DecelerateInterpolator;
@@ -16,8 +12,6 @@ final class JeiModeSlider {
     private final View owner;
     private final Paint paint = new Paint();
     private final Paint labels = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Bitmap plate;
-    private final RectF target = new RectF();
     private ValueAnimator animator;
     private float position;
     private volatile boolean uses;
@@ -26,20 +20,16 @@ final class JeiModeSlider {
     private float downX, offset;
     private float x, y, scale;
 
-    JeiModeSlider(View owner, Context context) {
+    JeiModeSlider(View owner) {
         this.owner = owner;
-        Bitmap bitmap = null;
-        try (var stream = context.getAssets().open("gamepad/btn_jei_thumb.png")) {
-            bitmap = BitmapFactory.decodeStream(stream);
-        } catch (java.io.IOException ignored) { }
-        plate = bitmap;
         labels.setTextAlign(Paint.Align.CENTER);
         labels.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
     }
 
-    boolean place(boolean enabled, InputCoordinates.Viewport bounds, int guiWidth) {
+    boolean place(boolean enabled, InputCoordinates.Viewport bounds, int guiWidth, int guiLeft) {
         float dp = owner.getResources().getDisplayMetrics().density;
-        float available = guiWidth > 176 ? (float) ((guiWidth - 176) * .5 * bounds.width() / guiWidth) : 0;
+        int leftSpace = guiLeft >= 0 ? Math.min(guiLeft, guiWidth) : Math.max(0, (guiWidth - 176) / 2);
+        float available = guiWidth > 0 ? (float) (leftSpace * bounds.width() / guiWidth) : 0;
         scale = Math.min(.74f * dp, (available - 12 * dp) / 166);
         if (!enabled || scale < .52f * dp || bounds.height() < 112 * scale) return false;
         x = (float) bounds.left() + 6 * dp;
@@ -118,20 +108,30 @@ final class JeiModeSlider {
         rect(canvas, 4, 29, 158, 34, 0xff293429);
         rect(canvas, 4, 29, 158, 4, 0xff202920);
         float left = 96 * position - 1;
-        if (plate != null) {
-            target.set(left, 10, left + 72, 82);
-            canvas.drawBitmap(plate, null, target, paint);
-        } else {
-            rect(canvas, left, 10, 72, 72, 0xff0c0e0a);
-            rect(canvas, left + 3, 13, 66, 63, 0xff9aa096);
-            rect(canvas, left + 9, 19, 54, 54, 0xff7e847a);
-        }
+        thumb(canvas, left, 10);
         glyph(canvas, 13, false, position < .25f);
         glyph(canvas, 109, true, position > .75f);
         labels.setTextSize(16f);
         label(canvas, "\u5408\u6210\u65b9\u5f0f", 35, !uses);
         label(canvas, "\u7528\u9014", 131, uses);
         canvas.restore();
+    }
+
+    /** Exact stepped palette of the old thumb, drawn at device resolution without bitmap filtering. */
+    private void thumb(Canvas c, float x, float y) {
+        c.save();
+        c.translate(x, y);
+        c.scale(72f / 22f, 72f / 22f);
+        rect(c, 1, 0, 20, 22, 0xff0c0e0a);
+        rect(c, 0, 1, 22, 20, 0xff0c0e0a);
+        rect(c, 1, 1, 20, 17, 0xff9aa096);
+        rect(c, 4, 3, 14, 15, 0xff7e847a);
+        rect(c, 3, 4, 16, 13, 0xff7e847a);
+        rect(c, 1, 18, 20, 3, 0xff262a23);
+        rect(c, 2, 18, 18, 1, 0xff5c6158);
+        rect(c, 2, 19, 18, 1, 0xff41453e);
+        rect(c, 3, 20, 16, 1, 0xff41453e);
+        c.restore();
     }
 
     private void label(Canvas c, String name, int cx, boolean active) {

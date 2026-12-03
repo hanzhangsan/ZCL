@@ -69,7 +69,7 @@ public final class GameControlsView extends View {
     private boolean bridgeFailed;
     private InputCoordinates.State screenGeometry = InputCoordinates.State.unpack(0);
     private long touchMeta;
-    private final JeiModeSlider jeiSlider = new JeiModeSlider(this, getContext());
+    private final JeiModeSlider jeiSlider = new JeiModeSlider(this);
     private long menuState;
     private int menuTraceCookie;
     private int renderedSplitCount, menuReleaseCount;
@@ -360,7 +360,7 @@ public final class GameControlsView extends View {
         inputGeneration++;
         jeiSlider.resetGesture();
         renderedSplitCount = 0;
-        touchMeta &= 1;
+        touchMeta &= InputCoordinates.TOUCH_JEI_LAYOUT_MASK;
         invalidate();
         moves.cancel();
         menuTouchPointer = -1;
@@ -440,7 +440,7 @@ public final class GameControlsView extends View {
                 painter.draw(canvas, placement, pressedButtons.containsValue(placement), false, icons, importedIcons);
             }
         }
-        if (jeiSlider.place(foreground && (touchMeta & 1) != 0, viewport(), screenGeometry.guiWidth())) {
+        if (placeJeiSlider(viewport())) {
             jeiSlider.draw(canvas);
         }
         drawSplitPreview(canvas);
@@ -452,11 +452,16 @@ public final class GameControlsView extends View {
 
     private final android.graphics.Paint splitPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
 
+    private boolean placeJeiSlider(InputCoordinates.Viewport bounds) {
+        return jeiSlider.place(foreground && (touchMeta & InputCoordinates.TOUCH_JEI_VISIBLE) != 0,
+                bounds, screenGeometry.guiWidth(), InputCoordinates.touchJeiLeftFrom(touchMeta));
+    }
+
     private void drawSplitPreview(Canvas canvas) {
         int count = (int) (touchMeta >>> 1) & 0xffff;
-        boolean interrupted = (touchMeta & (1L << 49)) != 0;
-        renderedSplitCount = !interrupted && foreground && inventoryOpen ? count : 0;
-        if (!foreground || !inventoryOpen || (!interrupted && count == 0)) return;
+        boolean interrupted = (touchMeta & InputCoordinates.TOUCH_SPLIT_INTERRUPTED) != 0;
+        renderedSplitCount = !interrupted && foreground && screenOpen ? count : 0;
+        if (!foreground || !screenOpen || (!interrupted && count == 0)) return;
         var point = viewport().project(new InputCoordinates.Point(
                 ((touchMeta >>> 17) & 0xffff) / 65535d, ((touchMeta >>> 33) & 0xffff) / 65535d));
         float dp = getResources().getDisplayMetrics().density;
@@ -549,7 +554,7 @@ public final class GameControlsView extends View {
         projectControls(bounds);
         if (eventInputActive && captureMode == 1 && !screenOpen) return true;
 
-        boolean canSlide = jeiSlider.place(foreground && (touchMeta & 1) != 0, bounds, screenGeometry.guiWidth());
+        boolean canSlide = placeJeiSlider(bounds);
         if (jeiSlider.pointer() >= 0) {
             if (action == MotionEvent.ACTION_MOVE) {
                 int active = event.findPointerIndex(jeiSlider.pointer());
