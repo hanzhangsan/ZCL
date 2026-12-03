@@ -17,8 +17,26 @@ public final class InputRegression {
         menuGestures();
         motionBatches();
         stackSplit();
+        touchMetadata();
         surfaceStartup();
         System.out.println("ZCL input regression checks passed");
+    }
+
+    private static void touchMetadata() {
+        long preview = (12L << 1) | (32456L << 17) | (31789L << 33);
+        check(InputCoordinates.touchJeiLeftFrom(preview) == -1, "no JEI layout encoded");
+        check(InputCoordinates.touchJeiLeftFrom(InputCoordinates.touchJeiLeft(0)) == 0,
+                "zero is an actual edge, not an absent layout");
+        long state = preview | InputCoordinates.TOUCH_JEI_VISIBLE | InputCoordinates.TOUCH_SPLIT_INTERRUPTED
+                | InputCoordinates.touchJeiLeft(16382);
+        check(InputCoordinates.touchJeiLeftFrom(state) == 16382 && ((state >>> 1) & 0xffff) == 12,
+                "the JEI edge and preview remain independent");
+        long cancelled = state & InputCoordinates.TOUCH_JEI_LAYOUT_MASK;
+        check(InputCoordinates.touchJeiLeftFrom(cancelled) == 16382
+                && (cancelled & InputCoordinates.TOUCH_JEI_VISIBLE) != 0
+                && ((cancelled >>> 1) & 0xffff) == 0
+                && (cancelled & InputCoordinates.TOUCH_SPLIT_INTERRUPTED) == 0,
+                "screen gesture reset clears only the split");
     }
 
     private static void stackSplit() {

@@ -478,7 +478,8 @@ public final class GameInputBridge {
     private static ClassLoader jeiLoader;
     private static InventoryTouchSplit inventorySplit;
     private static boolean triedInventorySplit;
-    private static boolean jeiVisible;
+    private static boolean jeiVisible, jeiRecipesOpen;
+    private static int jeiLeft = -1;
     private static long splitInterruptedUntil;
     private static long nextOverlayCheck, publishedTouchState = -1, publishedTouchMeta = -1;
 
@@ -491,7 +492,8 @@ public final class GameInputBridge {
     }
 
     private static void publishTouchMeta() {
-        long meta = (jeiVisible ? 1 : 0) | (splitInterruptedUntil != 0 ? 1L << 49 : 0);
+        long meta = (jeiVisible ? InputCoordinates.TOUCH_JEI_VISIBLE | InputCoordinates.touchJeiLeft(jeiLeft) : 0)
+                | (splitInterruptedUntil != 0 ? InputCoordinates.TOUCH_SPLIT_INTERRUPTED : 0);
         PendingTouch current = pendingTouch;
         if (current != null && !current.cancelled && current.visibleCount > 0) {
             meta |= ((long) current.visibleCount << 1)
@@ -506,13 +508,15 @@ public final class GameInputBridge {
     }
 
     private static void updateTouchFrame() {
-        if (!isInventoryOpen() && pendingTouch == null && splitCommit == null) return;
+        boolean jeiEligible = isInventoryOpen() || jeiRecipesOpen;
+        if (!jeiEligible && pendingTouch == null && splitCommit == null && splitInterruptedUntil == 0) return;
         long now = System.nanoTime();
         if (now >= splitInterruptedUntil) splitInterruptedUntil = 0;
         if (now >= nextOverlayCheck) {
             nextOverlayCheck = now + 100_000_000L;
             JeiTouchAdapter adapter = jei(gameClassLoader);
-            jeiVisible = isInventoryOpen() && adapter != null && adapter.visible();
+            jeiVisible = jeiEligible && adapter != null && adapter.visible();
+            jeiLeft = jeiVisible && jeiRecipesOpen ? adapter.recipesLeft(touchScreen) : -1;
         }
         try {
             if (!foreground()) {
@@ -564,6 +568,9 @@ public final class GameInputBridge {
         pendingTouch = null;
         splitCommit = null;
         jeiVisible = false;
+        jeiLeft = -1;
+        JeiTouchAdapter adapter = screen == null ? null : jei(gameClassLoader);
+        jeiRecipesOpen = adapter != null && adapter.isRecipesScreen(screen);
         nextOverlayCheck = 0;
         screenName = screen == null ? null : screen.getClass().getName();
         screenOpen = screen != null;
@@ -649,7 +656,7 @@ public final class GameInputBridge {
         if (!Double.isFinite(x) || !Double.isFinite(y) || x < 0 || y < 0 || x >= 1 || y >= 1) return false;
         InputCoordinates.Point point = new InputCoordinates.Point(x, y);
         InputCoordinates.Point guiPoint = dimensions.gui(point);
-        JeiTouchAdapter jei = isInventoryOpen() ? jei(loader) : null;
+        JeiTouchAdapter jei = (isInventoryOpen() || jeiRecipesOpen) ? jei(loader) : null;
         if (action == 0 || action == InputCoordinates.MENU_DOWN_USES) {
             if (pressedScreen != null || pendingTouch != null || splitCommit != null) return false;
             Object ingredient = jei == null ? null : jei.ingredientAt(guiPoint);
@@ -662,7 +669,7 @@ public final class GameInputBridge {
             if (!baseHit) {
                 // Never forward a broad overlay hit through vanilla with a carried stack.
                 if (jei == null || !jei.overlayHit(guiPoint) || !carriedEmpty(screen)) return false;
-            } else if (InventoryTouchSplit.isPlayerInventory(screen) && !recipeBookHit(screen, guiPoint)) {
+            } else if (InventoryTouchSplit.isVanillaContainer(screen) && !recipeBookHit(screen, guiPoint)) {
                 InventoryTouchSplit.Target target = splitTarget(instance, screen, guiPoint);
                 if (target != null) {
                     pendingTouch = new PendingTouch(null, target, point);
@@ -696,8 +703,9 @@ public final class GameInputBridge {
                     publishState(GUI.get(gui.getClass())[0].invoke(gui), dimensions);
                     return true;
                 }
-                if (!inventorySplit.at(pending.target, guiPoint)
-                        || !inventorySplit.matches(pending.target, pending.target.size(), 0)) return true;
+                // A DRAG already cancelled or converted the pending gesture. Use the locked slot
+                // rather than cancelling a hold for a sub-slop wobble over its edge on lift.
+                if (!inventorySplit.matches(pending.target, pending.target.size(), 0)) return true;
                 if (pending.visibleCount > 0) {
                     // Only commit a level that the Android overlay actually drew before lift.
                     if (renderedPreview <= 0 || renderedPreview > pending.visibleCount
@@ -748,8 +756,7 @@ public final class GameInputBridge {
             }
             return inventorySplit == null ? null : inventorySplit.target(game, screen, point);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
-            inventorySplit = null;
-            log("touch split unavailable: " + error);
+            log("touch split unavailable on this touch: " + error);
             return null;
         }
     }

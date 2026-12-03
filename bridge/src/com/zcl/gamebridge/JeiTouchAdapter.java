@@ -12,6 +12,8 @@ final class JeiTouchAdapter {
     private final Method runtime, itemOverlay, recipesGui, helpers, displayed, ingredients,
             mouseOver, typedIngredient, canFocus, focusFactory, createFocus, show;
     private final Object inputRole, outputRole, stationRole;
+    private final Class<?> recipesScreenType;
+    private final Method recipesArea, areaX, leftExtra;
 
     private JeiTouchAdapter(ClassLoader loader) throws ReflectiveOperationException {
         Class<?> internal = Class.forName("mezz.jei.common.Internal", false, loader);
@@ -38,6 +40,10 @@ final class JeiTouchAdapter {
         inputRole = role.getField("INPUT").get(null);
         outputRole = role.getField("OUTPUT").get(null);
         stationRole = role.getField("CRAFTING_STATION").get(null);
+        recipesScreenType = Class.forName("mezz.jei.gui.recipes.RecipesGui", false, loader);
+        recipesArea = recipesScreenType.getMethod("getArea");
+        areaX = recipesArea.getReturnType().getMethod("getX");
+        leftExtra = recipesScreenType.getMethod("getLeftSideExtraWidth");
     }
 
     static JeiTouchAdapter discover(ClassLoader loader) {
@@ -55,6 +61,19 @@ final class JeiTouchAdapter {
     private Object overlay() throws ReflectiveOperationException {
         Object current = currentRuntime();
         return current == null ? null : itemOverlay.invoke(current);
+    }
+
+    boolean isRecipesScreen(Object screen) {
+        return recipesScreenType.isInstance(screen);
+    }
+
+    int recipesLeft(Object screen) {
+        try {
+            Object area = recipesArea.invoke(screen);
+            return area == null ? -1 : Math.max(0, (int) areaX.invoke(area) - (int) leftExtra.invoke(screen));
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+            return -1;
+        }
     }
 
     boolean visible() {

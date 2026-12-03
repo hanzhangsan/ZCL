@@ -9,6 +9,21 @@ public final class InputCoordinates {
     public static final int MENU_ACTION_MASK = 0xff;
     public static final int MENU_PREVIEW_SHIFT = 8;
 
+    public static final long TOUCH_JEI_VISIBLE = 1L;
+    public static final long TOUCH_SPLIT_INTERRUPTED = 1L << 49;
+    private static final int TOUCH_JEI_LEFT_SHIFT = 50;
+    private static final int TOUCH_JEI_LEFT_MAX = 0x3fff;
+    public static final long TOUCH_JEI_LAYOUT_MASK = TOUCH_JEI_VISIBLE | (-1L << TOUCH_JEI_LEFT_SHIFT);
+
+    /** Zero is reserved for an unavailable JEI layout; an actual left edge of zero is valid. */
+    public static long touchJeiLeft(int guiLeft) {
+        return guiLeft < 0 ? 0 : (Math.min(guiLeft, TOUCH_JEI_LEFT_MAX - 1) + 1L) << TOUCH_JEI_LEFT_SHIFT;
+    }
+
+    public static int touchJeiLeftFrom(long meta) {
+        return (int) (meta >>> TOUCH_JEI_LEFT_SHIFT) - 1;
+    }
+
     public record Point(double x, double y) {}
 
     public record Viewport(double left, double top, double width, double height) {
