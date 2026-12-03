@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: zcl-debug-preview-47051032746
+  group: zcl-debug-preview-47051733834
   cancel-in-progress: false
 
 jobs:
@@ -19,9 +19,9 @@ jobs:
     env:
       GH_REPO: ${{ github.repository }}
       GH_TOKEN: ${{ github.token }}
-      BUILD_RUN: '47051032746'
-      BUILD_SHA: '4cb7c250eb0093987ad5ece6d39bc58912ae0376'
-      RELEASE_TAG: 'v0.3.0-debug-ci.47051032746'
+      BUILD_RUN: '47051733834'
+      BUILD_SHA: '856b53844b6a2900cc1d8dc98b9684c80752a720'
+      RELEASE_TAG: 'v0.3.0-debug-ci.47051733834'
     steps:
       - name: Require the exact successful Debug build
         run: |
@@ -41,7 +41,7 @@ jobs:
           name: ZCL-android-arm64-debug
           path: dist
           github-token: ${{ github.token }}
-          run-id: '47051032746'
+          run-id: '47051733834'
       - name: Verify the handoff and publish a Debug prerelease
         shell: bash
         run: |
