@@ -1,0 +1,105 @@
+name: ZCL Android Debug
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and verify ARM64 Debug
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Record Java 25 toolchain
+        run: echo "ZCL_CI_JDK25=$JAVA_HOME" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+          cache-read-only: true
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install target Android toolchain
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;29.0.14206865' 'cmake;3.22.1'
+      - name: Prepare pinned ARM64 runtime
+        run: bash scripts/ci/stage-android-arm64.sh
+      - name: Run input tests and build Debug APK
+        run: gradle --no-daemon --stacktrace "-Porg.gradle.java.installations.paths=$JAVA_HOME,$ZCL_CI_JDK25" :app:testInput :app:assembleDebug
+      - name: Check APK signature, alignment and runtime
+        run: bash scripts/ci/verify-android-debug.sh app/build/outputs/apk/debug/app-debug.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ZCL-android-arm64-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  publish:
+    name: Publish Debug prerelease
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: zcl-debug-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ZCL-android-arm64-debug
+          path: dist
+      - name: Publish the verified APK from this run
+        shell: bash
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test -s dist/app-debug.apk
+          test "$(find dist -type f | wc -l)" -eq 1
+          unzip -tq dist/app-debug.apk
+          tag="debug-ci.$GITHUB_RUN_ID"
+          apk="ZCL-$tag-arm64-v8a.apk"
+          mv dist/app-debug.apk "dist/$apk"
+          (cd dist && sha256sum "$apk" > SHA256SUMS)
+          printf 'Source commit: `%s`\n\nWorkflow run: %s/%s/actions/runs/%s\n\n' \
+            "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > release-notes.md
+          cat >> release-notes.md <<'NOTES'
+          GitHub-hosted Debug build for Android ARM64. This experimental prerelease is not a production update. CI passed input regression, APK signature and alignment checks, and runtime file checks. Gameplay, Vulkan, touch controls, and modpack compatibility have not been tested on a physical device for this build.
+          
+          This APK uses an ephemeral CI debug signing key. It cannot replace an existing installation signed with another key. Keep the existing installation and its data; use a separate test device or profile. Minecraft binaries and game assets are not included.
+          
+          ### Third-party runtime source and notices
+          - Android OpenJDK 25 bootstrap: [OpenJDK base source](https://github.com/openjdk/jdk25u/tree/1775ea114f649f0314e4e43eb6c802ff16dfab7c) and [Android patches and build scripts](https://github.com/MojoLauncher/android-openjdk-build-17-25/tree/1e90171cce3eca93c14c6ec59811bd88a9792f34). Component notices are in the APK's Java runtime archive.
+          - LWJGL 3.4.3 and selected Android native dependencies: [matching source recipe and patches](https://github.com/Aotium/BuildNatives4Android/tree/9b2d32ba232f427c659800f7ae6edf2d039712fe), including the pinned OpenAL Soft/Oboe sources in the build script. Component notices accompany the binary in the APK.
+          - LWJGL VMA is rebuilt using [LWJGL 3.4.3 source](https://github.com/LWJGL/lwjgl3/tree/30fac9b95f99cda97312232be25ba55297bf9951) and the static Vulkan dispatch patch recorded in the ZCL runtime staging script.
+          - SDL3: [source](https://github.com/libsdl-org/SDL/tree/f00dc919ca35b9756316e86c4777392de442f9b2). FreeType: [2.15.0 source archive](https://download.savannah.gnu.org/releases/freetype/freetype-2.15.0.tar.xz).
+          NOTES
+          gh release create "$tag" "dist/$apk" dist/SHA256SUMS \
+            --target "$GITHUB_SHA" --title "ZCL Debug · $tag" \
+            --notes-file release-notes.md --prerelease --latest=false
+          gh release view "$tag" --json url,isDraft,isPrerelease,assets --jq \
+            'select(.isPrerelease and (.isDraft | not) and ((.assets | length) == 2)) | .url' \
+            | grep '^https://github.com/'
