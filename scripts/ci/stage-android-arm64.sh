@@ -9,6 +9,7 @@ cmake="$ANDROID_HOME/cmake/3.22.1/bin/cmake"
 ninja="$ANDROID_HOME/cmake/3.22.1/bin/ninja"
 ndk="$ANDROID_HOME/ndk/29.0.14206865"
 mkdir -p "$work" "$jni"
+(
 cd "$work"
 curl -fSL --retry 3 -o freetype.tar.xz https://download.savannah.gnu.org/releases/freetype/freetype-2.15.0.tar.xz
 echo '93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5  freetype.tar.xz' | sha256sum -c -
@@ -24,11 +25,14 @@ install -m 0644 ft-build/libfreetype.so "$jni/libfreetype.so"
 "$cmake" --build sdl-build --target SDL3-shared --parallel 4
 install -m 0644 sdl-build/libSDL3.so "$jni/libSDL3.so"
 
+)
+
 # Stage checksum-pinned ARM64 runtime candidates
 work="$RUNNER_TEMP/zcl-runtime"
 jni="$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a"
 assets="$GITHUB_WORKSPACE/app/src/main/assets"
 mkdir -p "$work/jre" "$jni" "$assets/licenses/cloud-debug"
+(
 cd "$work"
 curl -fSL --retry 3 -o jdk.zip https://github.com/MojoLauncher/android-openjdk-build-17-25/releases/download/rolling/jre25-pojav.zip
 curl -fSL --retry 3 -o natives.zip https://github.com/Aotium/BuildNatives4Android/releases/download/runtime-3.4.3-android-20261125-r5/tessera-runtime-3.4.3-arm64-v8a.zip
@@ -63,6 +67,8 @@ https://github.com/LWJGL/lwjgl3/tree/30fac9b95f99cda97312232be25ba55297bf9951
 SDL3 3.4.20 (zlib): https://github.com/libsdl-org/SDL/tree/f00dc919ca35b9756316e86c4777392de442f9b2
 FreeType 2.15.0: https://download.savannah.gnu.org/releases/freetype/
 SOURCES
+
+)
 
 # Rebuild LWJGL VMA with ZCL's Android Vulkan dispatch
 dir="$RUNNER_TEMP/zcl-lwjgl3"
