@@ -30,6 +30,8 @@ jobs:
           gradle-version: '8.14.3'
           cache-read-only: true
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
       - name: Install target Android toolchain
         run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;29.0.14206865' 'cmake;3.22.1'
       - name: Cross-build FreeType and SDL3 for Android ARM64
@@ -56,6 +58,45 @@ jobs:
           "$cmake" -S sdl -B sdl-build "${args[@]}" -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_TEST_LIBRARY=OFF -DSDL_EXAMPLES=OFF
           "$cmake" --build sdl-build --target SDL3-shared --parallel 4
           install -m 0644 sdl-build/libSDL3.so "$jni/libSDL3.so"
+      - name: Stage checksum-pinned ARM64 runtime candidates
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/zcl-runtime"
+          jni="$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a"
+          assets="$GITHUB_WORKSPACE/app/src/main/assets"
+          mkdir -p "$work/jre" "$jni" "$assets/licenses/cloud-debug"
+          cd "$work"
+          curl -fSL --retry 3 -o jdk.zip https://github.com/MojoLauncher/android-openjdk-build-17-25/releases/download/rolling/jre25-pojav.zip
+          curl -fSL --retry 3 -o natives.zip https://github.com/Aotium/BuildNatives4Android/releases/download/runtime-3.4.3-android-20261125-r5/tessera-runtime-3.4.3-arm64-v8a.zip
+          sha256sum -c <<'SUMS'
+          fc3a96bb60b53c55306e93f053f993739cdaa6c4b72824d88f04d990fb868f5a  jdk.zip
+          12e39c61a123f0b262fb550806af42247ba939d635a599ddd2279ee3bcc1139f  natives.zip
+          SUMS
+          unzip -p jdk.zip universal.tar.xz | tar -xJ -C jre
+          unzip -p jdk.zip bin-arm64.tar.xz | tar -xJ -C jre
+          for name in java net nio zip jimage verify jsig jli syslookup tinyiconv extnet rmi management management_ext management_agent instrument jdwp dt_socket j2gss jaas j2pkcs11 sctp prefs; do
+            install -m 0644 "jre/lib/lib$name.so" "$jni/lib$name.so"
+          done
+          install -m 0644 jre/lib/server/libjvm.so "$jni/libjvm.so"
+          test -s jre/lib/security/cacerts
+          test -s jre/lib/modules
+          (cd jre; zip -qr "$assets/jre25.zip" lib conf release legal)
+          for name in lwjgl lwjgl_vma lwjgl_opengl lwjgl_stb; do
+            unzip -p natives.zip "lwjgl/3.4.3/natives/arm64-v8a/lib$name.so" > "$jni/lib$name.so"
+          done
+          for name in shaderc spirv-cross openal jemalloc c++_shared; do
+            unzip -p natives.zip "native/arm64-v8a/lib$name.so" > "$jni/lib$name.so"
+          done
+          unzip -j -o natives.zip 'licenses/*.txt' -d "$assets/licenses/cloud-debug"
+          cat > "$assets/licenses/cloud-debug/runtime-sources.txt" <<'SOURCES'
+          Android OpenJDK 25 (GPLv2 with Classpath Exception), bootstrap distribution:
+          https://github.com/MojoLauncher/android-openjdk-build-17-25/releases/tag/rolling
+          Native dependencies with component license notices included in this directory:
+          https://github.com/Aotium/BuildNatives4Android/releases/tag/runtime-3.4.3-android-20261125-r5
+          SDL3 3.4.20 (zlib): https://github.com/libsdl-org/SDL/tree/f00dc919ca35b9756316e86c4777392de442f9b2
+          FreeType 2.15.0: https://download.savannah.gnu.org/releases/freetype/
+          SOURCES
       - name: Run input tests and build Debug APK
         run: gradle --no-daemon --stacktrace "-Porg.gradle.java.installations.paths=$JAVA_HOME,$ZCL_CI_JDK25" :app:testInput :app:assembleDebug
       - name: Check APK signature and integration assets
@@ -64,6 +105,7 @@ jobs:
           set -euo pipefail
           apk=app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 "$apk"
           python3 - "$apk" <<'PY'
           import sys, zipfile
           with zipfile.ZipFile(sys.argv[1]) as apk:
@@ -74,12 +116,15 @@ jobs:
               ] + ["lib/arm64-v8a/" + x for x in (
                   "libjvm.so", "libSDL3.so", "libzclgamehost.so",
                   "libfreetype.so", "libshaderc.so", "libspirv-cross.so",
-                  "libglslang.so", "liblwjgl.so", "liblwjgl_vma.so",
+                  "liblwjgl.so", "liblwjgl_vma.so", "liblwjgl_stb.so", "libjemalloc.so",
                   "libopenal.so",
               )]
               missing = [p for p in required if p not in names]
               if missing:
                   sys.exit("Do not publish: runtime components missing: " + ", ".join(missing))
+              with zipfile.ZipFile(apk.open("assets/jre25.zip")) as jre:
+                  for entry in ("lib/modules", "lib/server/libjvm.so", "lib/security/cacerts"):
+                      assert jre.getinfo(entry).file_size > 0, entry
           PY
       - uses: actions/upload-artifact@v4
         with:
