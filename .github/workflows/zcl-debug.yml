@@ -1,0 +1,88 @@
+name: ZCL Debug build
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/zcl-debug-release]
+
+permissions:
+  contents: read
+
+jobs:
+  debug:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Record Java 25 toolchain
+        run: echo "ZCL_CI_JDK25=$JAVA_HOME" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+          cache-read-only: true
+      - name: Install target Android toolchain
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;29.0.14206865' 'cmake;3.22.1'
+      - name: Cross-build FreeType and SDL3 for Android ARM64
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/zcl-deps"
+          jni="$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a"
+          cmake="$ANDROID_HOME/cmake/3.22.1/bin/cmake"
+          ninja="$ANDROID_HOME/cmake/3.22.1/bin/ninja"
+          ndk="$ANDROID_HOME/ndk/29.0.14206865"
+          mkdir -p "$work" "$jni"
+          cd "$work"
+          curl -fSL --retry 3 -o freetype.tar.xz https://download.savannah.gnu.org/releases/freetype/freetype-2.15.0.tar.xz
+          echo '93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5  freetype.tar.xz' | sha256sum -c -
+          mkdir freetype
+          tar -xf freetype.tar.xz --strip-components=1 -C freetype
+          git clone --filter=blob:none --depth 1 --branch release-3.4.20 https://github.com/libsdl-org/SDL.git sdl
+          test "$(git -C sdl rev-parse HEAD)" = f00dc919ca35b9756316e86c4777392de442f9b2
+          args=(-G Ninja "-DCMAKE_MAKE_PROGRAM=$ninja" "-DCMAKE_TOOLCHAIN_FILE=$ndk/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=32 -DCMAKE_BUILD_TYPE=Release -DCMAKE_SHARED_LINKER_FLAGS=-Wl,-z,max-page-size=16384)
+          "$cmake" -S freetype -B ft-build "${args[@]}" -DBUILD_SHARED_LIBS=ON -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_PNG=ON -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON -DFT_DISABLE_ZLIB=ON
+          "$cmake" --build ft-build --parallel 4
+          install -m 0644 ft-build/libfreetype.so "$jni/libfreetype.so"
+          "$cmake" -S sdl -B sdl-build "${args[@]}" -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_TEST_LIBRARY=OFF -DSDL_EXAMPLES=OFF
+          "$cmake" --build sdl-build --target SDL3-shared --parallel 4
+          install -m 0644 sdl-build/libSDL3.so "$jni/libSDL3.so"
+      - name: Run input tests and build Debug APK
+        run: gradle --no-daemon --stacktrace "-Porg.gradle.java.installations.paths=$JAVA_HOME,$ZCL_CI_JDK25" :app:testInput :app:assembleDebug
+      - name: Check APK signature and integration assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$apk"
+          python3 - "$apk" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              names = set(apk.namelist())
+              required = [
+                  "assets/game-bridge.jar", "assets/zcl-input-agent.jar",
+                  "assets/zcl-input-hooks.jar", "assets/jre25.zip",
+              ] + ["lib/arm64-v8a/" + x for x in (
+                  "libjvm.so", "libSDL3.so", "libzclgamehost.so",
+                  "libfreetype.so", "libshaderc.so", "libspirv-cross.so",
+                  "libglslang.so", "liblwjgl.so", "liblwjgl_vma.so",
+                  "libopenal.so",
+              )]
+              missing = [p for p in required if p not in names]
+              if missing:
+                  sys.exit("Do not publish: runtime components missing: " + ", ".join(missing))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ZCL-android-arm64-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
