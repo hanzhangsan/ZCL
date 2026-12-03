@@ -1,0 +1,20 @@
+# versions.lock
+# Updated only by an explicit dependency bump commit.
+
+minecraft=26.3
+minecraft_java=25
+fabric_loader=0.20.1
+fabric_api=0.167.0+26.3
+fabric_installer=1.1.2
+sodium=0.9.3
+sodium_vulkan_test=0.9.4-beta.2
+
+lwjgl=3.4.3
+lwjgl_freetype=3.4.3-mojang-2.15.0
+sdl3=3.4.x-android-build
+openjdk=25
+android_ndk=r29
+android_compile_sdk=35
+android_target_sdk=35
+android_min_sdk=32
+gradle=8.14.3

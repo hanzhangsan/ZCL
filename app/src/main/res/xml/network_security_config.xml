@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- The private-beta manifest server is plain HTTP. Keep cleartext
+         restricted to this host; all mod CDN downloads stay HTTPS. -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">134.175.186.87</domain>
+    </domain-config>
+</network-security-config>

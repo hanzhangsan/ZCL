@@ -1,0 +1,43 @@
+name: build-openjdk25
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential autoconf zip unzip file libx11-dev libxext-dev libxrender-dev libxrandr-dev libxtst-dev libxt-dev libcups2-dev libfontconfig1-dev libasound2-dev
+
+      - name: Download NDK r29
+        run: |
+          curl -L --retry 3 -o ndk.zip https://dl.google.com/android/repository/android-ndk-r29-linux.zip
+          unzip -q ndk.zip
+          echo "ANDROID_NDK_HOME=$PWD/android-ndk-r29" >> "$GITHUB_ENV"
+
+      - name: Clone openjdk/mobile
+        run: git clone --depth 1 https://github.com/openjdk/mobile.git openjdk-mobile
+
+      - name: Build JRE 25 for aarch64-linux-android
+        env:
+          OPENJDK_BOOT_JDK: ${{ env.JAVA_HOME }}
+          OPENJDK_SRC: ${{ github.workspace }}/openjdk-mobile
+        run: bash runtime/build-openjdk25.sh
+
+      - name: Upload JRE
+        uses: actions/upload-artifact@v4
+        with:
+          name: jre25-aarch64-android
+          path: runtime/out/jre25
+          retention-days: 14
