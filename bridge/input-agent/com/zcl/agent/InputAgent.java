@@ -64,6 +64,7 @@ public final class InputAgent implements ClassFileTransformer {
                 return null;
             }
             int[] sites = {0};
+            int[] frameEnds = {0};
             byte[] result = cf.transformClass(model, ClassTransform.transformingMethods(
                     method -> target(name, method.methodName().stringValue(), method.methodType().stringValue()),
                     MethodTransform.transformingCode((builder, element) -> {
@@ -76,6 +77,11 @@ public final class InputAgent implements ClassFileTransformer {
                             builder.iconst_1().aload(0).invokestatic(HOOK, "changed", CHANGED);
                             sites[0]++;
                         }
+                        if (flag == 8 && element instanceof ReturnInstruction ret
+                                && ret.opcode() == Opcode.RETURN) {
+                            builder.iconst_5().aload(0).invokestatic(HOOK, "changed", CHANGED);
+                            frameEnds[0]++;
+                        }
                         builder.with(element);
                         if (flag == 8 && element instanceof FieldInstruction field
                                 && field.opcode() == Opcode.PUTSTATIC
@@ -85,7 +91,7 @@ public final class InputAgent implements ClassFileTransformer {
                             sites[0]++;
                         }
                     })));
-            if (sites[0] < matches) {
+            if (sites[0] < matches || (flag == 8 && frameEnds[0] == 0)) {
                 System.err.println("ZCL input agent hook site missing: " + name);
                 return null;
             }

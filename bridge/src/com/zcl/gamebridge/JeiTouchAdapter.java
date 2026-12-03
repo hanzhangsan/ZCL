@@ -3,14 +3,13 @@ package com.zcl.gamebridge;
 import com.zcl.input.InputCoordinates.Point;
 import java.lang.reflect.Method;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Stream;
 
 /** Optional adapter for the installed JEI 31.14 client. All calls run on the game thread. */
 final class JeiTouchAdapter {
     private final Method runtime, itemOverlay, recipesGui, helpers, displayed, ingredients,
-            mouseOver, typedIngredient, canFocus, focusFactory, createFocus, show;
+            mouseOver, recipeIngredients, clickContains, typedIngredient, canFocus, focusFactory, createFocus, show;
     private final Object inputRole, outputRole, stationRole;
     private final Class<?> recipesScreenType;
     private final Method recipesArea, areaX, leftExtra;
@@ -34,6 +33,7 @@ final class JeiTouchAdapter {
         mouseOver = overlay.getMethod("isMouseOver", double.class, double.class);
         typedIngredient = clickable.getMethod("getTypedIngredient");
         canFocus = clickable.getMethod("canClickToFocus");
+        clickContains = clickable.getMethod("isMouseOver", double.class, double.class);
         focusFactory = helpersType.getMethod("getFocusFactory");
         createFocus = factory.getMethod("createFocus", role, typed);
         show = guiType.getMethod("show", List.class);
@@ -41,6 +41,7 @@ final class JeiTouchAdapter {
         outputRole = role.getField("OUTPUT").get(null);
         stationRole = role.getField("CRAFTING_STATION").get(null);
         recipesScreenType = Class.forName("mezz.jei.gui.recipes.RecipesGui", false, loader);
+        recipeIngredients = recipesScreenType.getMethod("getIngredientUnderMouse", double.class, double.class);
         recipesArea = recipesScreenType.getMethod("getArea");
         areaX = recipesArea.getReturnType().getMethod("getX");
         leftExtra = recipesScreenType.getMethod("getLeftSideExtraWidth");
@@ -85,16 +86,28 @@ final class JeiTouchAdapter {
         }
     }
 
-    Object ingredientAt(Point p) {
+    record Hit(Object click, Object ingredient) {}
+
+    Hit ingredientAt(Object screen, Point p) {
         try {
-            Object overlay = overlay();
-            if (overlay == null || !Boolean.TRUE.equals(displayed.invoke(overlay))) return null;
-            try (Stream<?> hits = (Stream<?>) ingredients.invoke(overlay, p.x(), p.y())) {
-                Object click = hits.findFirst().orElse(null);
-                return click != null && Boolean.TRUE.equals(canFocus.invoke(click)) ? typedIngredient.invoke(click) : null;
+            if (isRecipesScreen(screen)) {
+                Hit recipe = focusableHit(recipeIngredients, screen, p);
+                if (recipe != null) return recipe;
             }
+            Object overlay = overlay();
+            return overlay != null && Boolean.TRUE.equals(displayed.invoke(overlay))
+                    ? focusableHit(ingredients, overlay, p) : null;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
             return null;
+        }
+    }
+
+    private Hit focusableHit(Method lookup, Object source, Point p) throws ReflectiveOperationException {
+        try (Stream<?> hits = (Stream<?>) lookup.invoke(source, p.x(), p.y())) {
+            Object click = hits.findFirst().orElse(null);
+            if (click == null || !Boolean.TRUE.equals(canFocus.invoke(click))) return null;
+            Object typed = typedIngredient.invoke(click);
+            return typed == null ? null : new Hit(click, typed);
         }
     }
 
@@ -107,14 +120,17 @@ final class JeiTouchAdapter {
         }
     }
 
-    boolean show(Object origin, Point at, boolean useMode) {
-        if (!Objects.equals(origin, ingredientAt(at))) return false;
+    boolean show(Hit origin, Point at, boolean useMode) {
         try {
+            // The recipe slot may cycle between interchangeable ingredients during a tap.
+            // Keep the type selected on press, but require release inside the same hit area.
+            if (!Boolean.TRUE.equals(clickContains.invoke(origin.click(), at.x(), at.y()))) return false;
             Object actual = currentRuntime();
             if (actual == null) return false;
             Object factory = focusFactory.invoke(helpers.invoke(actual));
-            Object focus = createFocus.invoke(factory, useMode ? inputRole : outputRole, origin);
-            List<?> focuses = useMode ? List.of(focus, createFocus.invoke(factory, stationRole, origin)) : List.of(focus);
+            Object focus = createFocus.invoke(factory, useMode ? inputRole : outputRole, origin.ingredient());
+            List<?> focuses = useMode
+                    ? List.of(focus, createFocus.invoke(factory, stationRole, origin.ingredient())) : List.of(focus);
             show.invoke(recipesGui.invoke(actual), focuses);
             return true;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {

@@ -46,6 +46,7 @@ public final class AgentRegression {
                         }
                     }
                     case 2 -> result.add(subject.getClass().getField("fps").getInt(null));
+                    case InputHooks.FRAME_END -> result.add("frame");
                     default -> result.add("capture " + code);
                 }
             } catch (ReflectiveOperationException error) {
@@ -73,10 +74,13 @@ public final class AgentRegression {
         relative.invoke(null, 1L, false);
         Class<?> game = loader.loadClass("net.minecraft.client.Minecraft");
         Object minecraft = game.getConstructor().newInstance();
-        game.getMethod("renderFrame", boolean.class).invoke(minecraft, false);
-        game.getMethod("renderFrame", boolean.class).invoke(minecraft, true);
+        var render = game.getMethod("renderFrame", boolean.class);
+        render.invoke(minecraft, false);
+        render.invoke(minecraft, false);
+        render.invoke(minecraft, true);
+        render.invoke(minecraft, false);
         check(result.equals(List.of(a, b, a, List.of(1200, 0, 0), List.of(1200, 1800, 0),
-                List.of(1200, 1800, 3), "capture 4", "capture 3", 73)), result.toString());
+                List.of(1200, 1800, 3), "capture 4", "capture 3", "frame", "frame", 73, "frame", "frame")), result.toString());
     }
 
     private static void verifyActual(Path client, Path lwjgl, Path patched) throws Exception {

@@ -105,6 +105,14 @@ public final class GameInputBridge {
         if (!eventRequested) return;
         if (kind == 3 || kind == 4) latestCapture = kind == 4 ? 2 : 1;
         try {
+            if (kind == InputHooks.FRAME_END) {
+                // FPS callbacks only arrive about once a second, not once per frame.
+                if (eventActive && ((pendingTouch != null && pendingTouch.target != null)
+                        || splitCommit != null || splitInterruptedUntil != 0)) {
+                    updateTouchFrame();
+                }
+                return;
+            }
             if (kind == 2 && eventActive) {
                 if (!renderIdentificationComplete) sampleState(subject);
                 else updateTouchFrame();
@@ -446,7 +454,7 @@ public final class GameInputBridge {
 
     private static Object touchScreen;
     private static class PendingTouch {
-        final Object ingredient;
+        final JeiTouchAdapter.Hit ingredient;
         final InventoryTouchSplit.Target target;
         final InputCoordinates.Point origin;
         final long started = System.nanoTime();
@@ -454,7 +462,7 @@ public final class GameInputBridge {
         boolean uses;
         boolean cancelled;
 
-        PendingTouch(Object ingredient, InventoryTouchSplit.Target target, InputCoordinates.Point origin) {
+        PendingTouch(JeiTouchAdapter.Hit ingredient, InventoryTouchSplit.Target target, InputCoordinates.Point origin) {
             this.ingredient = ingredient;
             this.target = target;
             this.origin = origin;
@@ -659,7 +667,7 @@ public final class GameInputBridge {
         JeiTouchAdapter jei = (isInventoryOpen() || jeiRecipesOpen) ? jei(loader) : null;
         if (action == 0 || action == InputCoordinates.MENU_DOWN_USES) {
             if (pressedScreen != null || pendingTouch != null || splitCommit != null) return false;
-            Object ingredient = jei == null ? null : jei.ingredientAt(guiPoint);
+            JeiTouchAdapter.Hit ingredient = jei == null ? null : jei.ingredientAt(screen, guiPoint);
             if (ingredient != null) {
                 pendingTouch = new PendingTouch(ingredient, null, point);
                 pendingTouch.uses = action == InputCoordinates.MENU_DOWN_USES;

@@ -6,6 +6,7 @@ import java.util.function.BiConsumer;
 public final class InputHooks {
     private static volatile BiConsumer<Integer, Object> sink;
     private static volatile int installed;
+    public static final int FRAME_END = 5;
 
     private InputHooks() {}
 
