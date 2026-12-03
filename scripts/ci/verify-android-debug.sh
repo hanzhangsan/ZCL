@@ -2,8 +2,14 @@
 set -euo pipefail
 
 apk=${1:?APK path is required}
-"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$apk"
-"$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 "$apk"
+case ${2:-signed} in
+  signed)
+    "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$apk"
+    "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 "$apk"
+    ;;
+  unsigned) ;; # The protected job aligns and verifies the final signature.
+  *) echo "Expected signed or unsigned verification mode" >&2; exit 2 ;;
+esac
 python3 - "$apk" <<'PY'
 import sys, zipfile
 with zipfile.ZipFile(sys.argv[1]) as apk:
