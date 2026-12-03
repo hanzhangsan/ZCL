@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Run from the repository root on the GitHub Linux runner.
+set -euo pipefail
+
+# Cross-build FreeType and SDL3 for Android ARM64
+work="$RUNNER_TEMP/zcl-deps"
+jni="$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a"
+cmake="$ANDROID_HOME/cmake/3.22.1/bin/cmake"
+ninja="$ANDROID_HOME/cmake/3.22.1/bin/ninja"
+ndk="$ANDROID_HOME/ndk/29.0.14206865"
+mkdir -p "$work" "$jni"
+cd "$work"
+curl -fSL --retry 3 -o freetype.tar.xz https://download.savannah.gnu.org/releases/freetype/freetype-2.15.0.tar.xz
+echo '93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5  freetype.tar.xz' | sha256sum -c -
+mkdir freetype
+tar -xf freetype.tar.xz --strip-components=1 -C freetype
+git clone --filter=blob:none --depth 1 --branch release-3.4.20 https://github.com/libsdl-org/SDL.git sdl
+test "$(git -C sdl rev-parse HEAD)" = f00dc919ca35b9756316e86c4777392de442f9b2
+args=(-G Ninja "-DCMAKE_MAKE_PROGRAM=$ninja" "-DCMAKE_TOOLCHAIN_FILE=$ndk/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=32 -DCMAKE_BUILD_TYPE=Release -DCMAKE_SHARED_LINKER_FLAGS=-Wl,-z,max-page-size=16384)
+"$cmake" -S freetype -B ft-build "${args[@]}" -DBUILD_SHARED_LIBS=ON -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_PNG=ON -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON -DFT_DISABLE_ZLIB=ON
+"$cmake" --build ft-build --parallel 4
+install -m 0644 ft-build/libfreetype.so "$jni/libfreetype.so"
+"$cmake" -S sdl -B sdl-build "${args[@]}" -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_TEST_LIBRARY=OFF -DSDL_EXAMPLES=OFF
+"$cmake" --build sdl-build --target SDL3-shared --parallel 4
+install -m 0644 sdl-build/libSDL3.so "$jni/libSDL3.so"
+
+# Stage checksum-pinned ARM64 runtime candidates
+work="$RUNNER_TEMP/zcl-runtime"
+jni="$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a"
+assets="$GITHUB_WORKSPACE/app/src/main/assets"
+mkdir -p "$work/jre" "$jni" "$assets/licenses/cloud-debug"
+cd "$work"
+curl -fSL --retry 3 -o jdk.zip https://github.com/MojoLauncher/android-openjdk-build-17-25/releases/download/rolling/jre25-pojav.zip
+curl -fSL --retry 3 -o natives.zip https://github.com/Aotium/BuildNatives4Android/releases/download/runtime-3.4.3-android-20261125-r5/tessera-runtime-3.4.3-arm64-v8a.zip
+sha256sum -c <<'SUMS'
+fc3a96bb60b53c55306e93f053f993739cdaa6c4b72824d88f04d990fb868f5a  jdk.zip
+12e39c61a123f0b262fb550806af42247ba939d635a599ddd2279ee3bcc1139f  natives.zip
+SUMS
+unzip -p jdk.zip universal.tar.xz | tar -xJ -C jre
+unzip -p jdk.zip bin-arm64.tar.xz | tar -xJ -C jre
+for name in java net nio zip jimage verify jsig jli syslookup tinyiconv extnet rmi management management_ext management_agent instrument jdwp dt_socket j2gss jaas j2pkcs11 sctp prefs; do
+  install -m 0644 "jre/lib/lib$name.so" "$jni/lib$name.so"
+done
+install -m 0644 jre/lib/server/libjvm.so "$jni/libjvm.so"
+test -s jre/lib/security/cacerts
+test -s jre/lib/modules
+(cd jre; zip -qr "$assets/jre25.zip" lib conf release legal)
+for name in lwjgl lwjgl_opengl lwjgl_stb; do
+  unzip -p natives.zip "lwjgl/3.4.3/natives/arm64-v8a/lib$name.so" > "$jni/lib$name.so"
+done
+for name in shaderc spirv-cross openal jemalloc; do
+  unzip -p natives.zip "native/arm64-v8a/lib$name.so" > "$jni/lib$name.so"
+done
+unzip -j -o natives.zip 'licenses/*.txt' -d "$assets/licenses/cloud-debug"
+cat > "$assets/licenses/cloud-debug/runtime-sources.txt" <<'SOURCES'
+Android OpenJDK 25 (GPLv2 with Classpath Exception), bootstrap distribution:
+https://github.com/openjdk/jdk25u/tree/1775ea114f649f0314e4e43eb6c802ff16dfab7c
+https://github.com/MojoLauncher/android-openjdk-build-17-25/tree/1e90171cce3eca93c14c6ec59811bd88a9792f34
+Native dependencies with component license notices included in this directory:
+https://github.com/Aotium/BuildNatives4Android/tree/9b2d32ba232f427c659800f7ae6edf2d039712fe
+Rebuilt LWJGL VMA (BSD 3-Clause) uses this upstream source and the ZCL workflow patch:
+https://github.com/LWJGL/lwjgl3/tree/30fac9b95f99cda97312232be25ba55297bf9951
+SDL3 3.4.20 (zlib): https://github.com/libsdl-org/SDL/tree/f00dc919ca35b9756316e86c4777392de442f9b2
+FreeType 2.15.0: https://download.savannah.gnu.org/releases/freetype/
+SOURCES
+
+# Rebuild LWJGL VMA with ZCL's Android Vulkan dispatch
+dir="$RUNNER_TEMP/zcl-lwjgl3"
+ndk="$ANDROID_HOME/ndk/29.0.14206865"
+llvm="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+git clone --filter=blob:none --depth 1 --branch 3.4.3 https://github.com/LWJGL/lwjgl3.git "$dir"
+test "$(git -C "$dir" rev-parse HEAD)" = 30fac9b95f99cda97312232be25ba55297bf9951
+lw="$dir/modules/lwjgl"
+vma="$lw/vma/src/generated/c/org_lwjgl_util_vma_Vma.cpp"
+grep -qx '#define VMA_STATIC_VULKAN_FUNCTIONS 0' "$vma"
+sed -i 's/^#define VMA_STATIC_VULKAN_FUNCTIONS 0$/#define VMA_STATIC_VULKAN_FUNCTIONS 1/' "$vma"
+"$llvm/clang++" --target=aarch64-linux-android32 -std=c++17 -shared -fPIC -O2 -DNDEBUG \
+  -DLWJGL_LINUX -DLWJGL_arm64 -Wl,-z,max-page-size=16384 -Wl,-soname,liblwjgl_vma.so \
+  -I"$lw/core/src/main/c" -I"$lw/core/src/main/c/linux" \
+  -I"$lw/vma/src/main/c" -I"$lw/vma/src/generated/c" \
+  -o app/src/main/jniLibs/arm64-v8a/liblwjgl_vma.so \
+  "$lw/vma/src/generated/c/org_lwjgl_util_vma_LibVma.cpp" "$vma" -lvulkan
+"$llvm/llvm-readelf" -d app/src/main/jniLibs/arm64-v8a/liblwjgl_vma.so | grep 'libvulkan.so'
