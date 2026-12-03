@@ -5,6 +5,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      sign_beta:
+        description: '使用 ZCL Beta 原证书签名（须审批；仅上传构建产物）'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -41,10 +46,13 @@ jobs:
       - name: Prepare pinned ARM64 runtime
         run: bash scripts/ci/stage-android-arm64.sh
       - name: Run input tests and build Debug APK
+        if: ${{ !inputs.sign_beta }}
         run: gradle --no-daemon --stacktrace "-Porg.gradle.java.installations.paths=$JAVA_HOME,$ZCL_CI_JDK25" :app:testInput :app:assembleDebug
       - name: Check APK signature, alignment and runtime
+        if: ${{ !inputs.sign_beta }}
         run: bash scripts/ci/verify-android-debug.sh app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.sign_beta }}
         with:
           name: ZCL-android-arm64-debug
           path: app/build/outputs/apk/debug/app-debug.apk
@@ -52,9 +60,26 @@ jobs:
           retention-days: 7
           overwrite: true
 
+      - name: Build and check an unsigned Release APK
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.sign_beta
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e keystore.properties
+          gradle --no-daemon --stacktrace "-Porg.gradle.java.installations.paths=$JAVA_HOME,$ZCL_CI_JDK25" :app:testInput :app:assembleRelease
+          bash scripts/ci/verify-android-debug.sh app/build/outputs/apk/release/app-release-unsigned.apk unsigned
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.sign_beta
+        with:
+          name: ZCL-android-arm64-unsigned-beta
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
   publish:
     name: Publish Debug prerelease
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && !inputs.sign_beta
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -103,3 +128,87 @@ jobs:
           gh release view "$tag" --json url,isDraft,isPrerelease,assets --jq \
             'select(.isPrerelease and (.isDraft | not) and ((.assets | length) == 2)) | .url' \
             | grep '^https://github.com/'
+
+  sign_beta:
+    name: Sign with the protected ZCL Beta key
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.sign_beta
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: zcl-beta-signing
+    permissions: {}
+    steps:
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: platform-tools
+      - name: Install APK signing tools
+        run: sdkmanager 'build-tools;35.0.0'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ZCL-android-arm64-unsigned-beta
+          path: input-apk
+      - name: Sign and verify the Release APK
+        shell: bash
+        env:
+          ZCL_KEYSTORE_B64: ${{ secrets.ZCL_KEYSTORE_B64 }}
+          ZCL_KEYSTORE_PASSWORD: ${{ secrets.ZCL_KEYSTORE_PASSWORD }}
+          ZCL_KEY_ALIAS: ${{ secrets.ZCL_KEY_ALIAS }}
+          ZCL_KEY_PASSWORD: ${{ secrets.ZCL_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          : "${ZCL_KEYSTORE_B64:?Missing keystore secret}"
+          : "${ZCL_KEYSTORE_PASSWORD:?Missing keystore password secret}"
+          : "${ZCL_KEY_ALIAS:?Missing key alias secret}"
+          : "${ZCL_KEY_PASSWORD:?Missing key password secret}"
+
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          src=input-apk/app-release-unsigned.apk
+          test -s "$src"
+          unzip -tq "$src"
+          badging=$("$tools/aapt2" dump badging "$src")
+          grep -q "^package: name='com.zcl.client' " <<< "$badging"
+          grep -qx "native-code: 'arm64-v8a'" <<< "$badging"
+          if grep -q '^application-debuggable' <<< "$badging"; then
+            echo 'Refusing to sign a debuggable build' >&2
+            exit 1
+          fi
+          if "$tools/apksigner" verify "$src" >/dev/null 2>&1; then
+            echo 'Refusing already signed input' >&2
+            exit 1
+          fi
+
+          umask 077
+          scratch=$(mktemp -d "$RUNNER_TEMP/zcl-sign.XXXXXXXX")
+          trap 'rm -rf -- "$scratch"' EXIT
+          "$tools/zipalign" -f -P 16 4 "$src" "$scratch/aligned.apk"
+          printf '%s' "$ZCL_KEYSTORE_B64" | base64 --decode > "$scratch/release.keystore"
+          unset ZCL_KEYSTORE_B64
+          mkdir -p signed-apk
+          out="ZCL-beta-signed-arm64-v8a-$GITHUB_RUN_ID.apk"
+          "$tools/apksigner" sign --ks "$scratch/release.keystore" \
+            --ks-key-alias "$ZCL_KEY_ALIAS" --ks-pass env:ZCL_KEYSTORE_PASSWORD \
+            --key-pass env:ZCL_KEY_PASSWORD --v4-signing-enabled false \
+            --out "signed-apk/$out" "$scratch/aligned.apk"
+          unset ZCL_KEYSTORE_PASSWORD ZCL_KEY_ALIAS ZCL_KEY_PASSWORD
+          rm -f -- "$scratch/release.keystore"
+
+          expected=b3c7c9de76bdc68fea3a89b804416997e163399a4b729056af133820380957ba
+          certs=$(LC_ALL=C "$tools/apksigner" verify --print-certs "signed-apk/$out")
+          actual=$(awk '/^Signer #[0-9]+ certificate SHA-256 digest: / {print tolower($NF)}' <<< "$certs")
+          if [[ "$actual" != "$expected" ]]; then
+            echo 'The signed APK does not match the original ZCL Beta certificate' >&2
+            exit 1
+          fi
+          "$tools/zipalign" -c -P 16 4 "signed-apk/$out"
+          (cd signed-apk; sha256sum "$out" > SHA256SUMS)
+          printf 'Commit: %s\nCertificate SHA-256: %s\n' "$GITHUB_SHA" "$actual" > signed-apk/BUILD-INFO.txt
+          printf 'Verified original ZCL Beta certificate and 16 KiB APK alignment.\n' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ZCL-android-arm64-beta-signed
+          path: signed-apk/
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
