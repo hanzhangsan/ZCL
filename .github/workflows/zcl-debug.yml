@@ -82,7 +82,7 @@ jobs:
           test -s jre/lib/security/cacerts
           test -s jre/lib/modules
           (cd jre; zip -qr "$assets/jre25.zip" lib conf release legal)
-          for name in lwjgl lwjgl_vma lwjgl_opengl lwjgl_stb; do
+          for name in lwjgl lwjgl_opengl lwjgl_stb; do
             unzip -p natives.zip "lwjgl/3.4.3/natives/arm64-v8a/lib$name.so" > "$jni/lib$name.so"
           done
           for name in shaderc spirv-cross openal jemalloc c++_shared; do
@@ -91,12 +91,35 @@ jobs:
           unzip -j -o natives.zip 'licenses/*.txt' -d "$assets/licenses/cloud-debug"
           cat > "$assets/licenses/cloud-debug/runtime-sources.txt" <<'SOURCES'
           Android OpenJDK 25 (GPLv2 with Classpath Exception), bootstrap distribution:
-          https://github.com/MojoLauncher/android-openjdk-build-17-25/releases/tag/rolling
+          https://github.com/openjdk/jdk25u/tree/1775ea114f649f0314e4e43eb6c802ff16dfab7c
+          https://github.com/MojoLauncher/android-openjdk-build-17-25/tree/1e90171cce3eca93c14c6ec59811bd88a9792f34
           Native dependencies with component license notices included in this directory:
-          https://github.com/Aotium/BuildNatives4Android/releases/tag/runtime-3.4.3-android-20261125-r5
+          https://github.com/Aotium/BuildNatives4Android/tree/9b2d32ba232f427c659800f7ae6edf2d039712fe
+          Rebuilt LWJGL VMA (BSD 3-Clause) uses this upstream source and the ZCL workflow patch:
+          https://github.com/LWJGL/lwjgl3/tree/30fac9b95f99cda97312232be25ba55297bf9951
           SDL3 3.4.20 (zlib): https://github.com/libsdl-org/SDL/tree/f00dc919ca35b9756316e86c4777392de442f9b2
           FreeType 2.15.0: https://download.savannah.gnu.org/releases/freetype/
           SOURCES
+      - name: Rebuild LWJGL VMA with ZCL's Android Vulkan dispatch
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/zcl-lwjgl3"
+          ndk="$ANDROID_HOME/ndk/29.0.14206865"
+          llvm="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          git clone --filter=blob:none --depth 1 --branch 3.4.3 https://github.com/LWJGL/lwjgl3.git "$dir"
+          test "$(git -C "$dir" rev-parse HEAD)" = 30fac9b95f99cda97312232be25ba55297bf9951
+          lw="$dir/modules/lwjgl"
+          vma="$lw/vma/src/generated/c/org_lwjgl_util_vma_Vma.cpp"
+          grep -qx '#define VMA_STATIC_VULKAN_FUNCTIONS 0' "$vma"
+          sed -i 's/^#define VMA_STATIC_VULKAN_FUNCTIONS 0$/#define VMA_STATIC_VULKAN_FUNCTIONS 1/' "$vma"
+          "$llvm/clang++" --target=aarch64-linux-android32 -std=c++17 -shared -fPIC -O2 -DNDEBUG \
+            -DLWJGL_LINUX -DLWJGL_arm64 -Wl,-z,max-page-size=16384 -Wl,-soname,liblwjgl_vma.so \
+            -I"$lw/core/src/main/c" -I"$lw/core/src/main/c/linux" \
+            -I"$lw/vma/src/main/c" -I"$lw/vma/src/generated/c" \
+            -o app/src/main/jniLibs/arm64-v8a/liblwjgl_vma.so \
+            "$lw/vma/src/generated/c/org_lwjgl_util_vma_LibVma.cpp" "$vma" -lvulkan
+          "$llvm/llvm-readelf" -d app/src/main/jniLibs/arm64-v8a/liblwjgl_vma.so | grep 'libvulkan.so'
       - name: Run input tests and build Debug APK
         run: gradle --no-daemon --stacktrace "-Porg.gradle.java.installations.paths=$JAVA_HOME,$ZCL_CI_JDK25" :app:testInput :app:assembleDebug
       - name: Check APK signature and integration assets
