@@ -85,7 +85,7 @@ jobs:
           for name in lwjgl lwjgl_opengl lwjgl_stb; do
             unzip -p natives.zip "lwjgl/3.4.3/natives/arm64-v8a/lib$name.so" > "$jni/lib$name.so"
           done
-          for name in shaderc spirv-cross openal jemalloc c++_shared; do
+          for name in shaderc spirv-cross openal jemalloc; do
             unzip -p natives.zip "native/arm64-v8a/lib$name.so" > "$jni/lib$name.so"
           done
           unzip -j -o natives.zip 'licenses/*.txt' -d "$assets/licenses/cloud-debug"
