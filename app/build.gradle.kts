@@ -151,8 +151,8 @@ android {
         minSdk = 32
         targetSdk = 35
         testInstrumentationRunner = "com.zcl.client.TouchLayoutInstrumentation"
-        versionCode = 35
-        versionName = "0.3.0-beta"
+        versionCode = 36
+        versionName = "0.3.1-beta"
         ndk {
             abiFilters += "arm64-v8a"
         }
