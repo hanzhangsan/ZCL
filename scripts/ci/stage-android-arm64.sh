@@ -41,11 +41,12 @@ mkdir -p "$work/jre" "$jni" "$assets/licenses/cloud-debug"
 (
 cd "$work"
 curl -fSL --retry 3 -o jdk.zip https://github.com/MojoLauncher/android-openjdk-build-17-25/releases/download/rolling/jre25-pojav.zip
-curl -fSL --retry 3 -o natives.zip https://github.com/Aotium/BuildNatives4Android/releases/download/runtime-3.4.3-android-20261125-r5/tessera-runtime-3.4.3-arm64-v8a.zip
-sha256sum -c <<'SUMS'
-fc3a96bb60b53c55306e93f053f993739cdaa6c4b72824d88f04d990fb868f5a  jdk.zip
-12e39c61a123f0b262fb550806af42247ba939d635a599ddd2279ee3bcc1139f  natives.zip
-SUMS
+echo 'fc3a96bb60b53c55306e93f053f993739cdaa6c4b72824d88f04d990fb868f5a  jdk.zip' | sha256sum -c -
+# Our v0.3.0 release workflow pinned the same r5 archive (12e39c61...).
+# The upstream release URL is gone. Extract only those seven native dependencies
+# and their licenses, never prior application code, signatures or resources.
+curl -fSL --retry 3 -o runtime-source.apk https://github.com/hanzhangsan/ZCL/releases/download/v0.3.0-debug-ci.47051733834/ZCL-v0.3.0-debug-arm64-v8a.apk
+echo '5cf64964be1a083c587c5335f08afd7443bfb0adf6f77c366d6a48ee4963f8bc  runtime-source.apk' | sha256sum -c -
 unzip -p jdk.zip universal.tar.xz | tar -xJ -C jre
 unzip -p jdk.zip bin-arm64.tar.xz | tar -xJ -C jre
 for name in java net nio zip jimage verify jsig jli syslookup tinyiconv extnet rmi management management_ext management_agent instrument jdwp dt_socket j2gss jaas j2pkcs11 sctp prefs; do
@@ -55,18 +56,17 @@ install -m 0644 jre/lib/server/libjvm.so "$jni/libjvm.so"
 test -s jre/lib/security/cacerts
 test -s jre/lib/modules
 (cd jre; zip -qr "$assets/jre25.zip" lib conf release legal)
-for name in lwjgl lwjgl_opengl lwjgl_stb; do
-  unzip -p natives.zip "lwjgl/3.4.3/natives/arm64-v8a/lib$name.so" > "$jni/lib$name.so"
+for name in lwjgl lwjgl_opengl lwjgl_stb shaderc spirv-cross openal jemalloc; do
+  unzip -p runtime-source.apk "lib/arm64-v8a/lib$name.so" > "$jni/lib$name.so"
+  test -s "$jni/lib$name.so"
 done
-for name in shaderc spirv-cross openal jemalloc; do
-  unzip -p natives.zip "native/arm64-v8a/lib$name.so" > "$jni/lib$name.so"
-done
-unzip -j -o natives.zip 'licenses/*.txt' -d "$assets/licenses/cloud-debug"
+unzip -j -o runtime-source.apk 'assets/licenses/cloud-debug/*.txt' -d "$assets/licenses/cloud-debug"
 cat > "$assets/licenses/cloud-debug/runtime-sources.txt" <<'SOURCES'
 Android OpenJDK 25 (GPLv2 with Classpath Exception), bootstrap distribution:
 https://github.com/openjdk/jdk25u/tree/1775ea114f649f0314e4e43eb6c802ff16dfab7c
 https://github.com/MojoLauncher/android-openjdk-build-17-25/tree/1e90171cce3eca93c14c6ec59811bd88a9792f34
-Native dependencies with component license notices included in this directory:
+Pinned ZCL redistribution of native dependencies (upstream r5); license notices included:
+https://github.com/hanzhangsan/ZCL/releases/tag/v0.3.0-debug-ci.47051733834
 https://github.com/Aotium/BuildNatives4Android/tree/9b2d32ba232f427c659800f7ae6edf2d039712fe
 Rebuilt LWJGL VMA (BSD 3-Clause) uses this upstream source and the ZCL workflow patch:
 https://github.com/LWJGL/lwjgl3/tree/30fac9b95f99cda97312232be25ba55297bf9951
