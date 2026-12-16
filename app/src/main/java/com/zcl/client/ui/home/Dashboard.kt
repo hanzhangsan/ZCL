@@ -48,6 +48,7 @@ internal fun Dashboard(l:LauncherState,wide:Boolean,play:(String?)->Unit,account
                     !ready->"继续安装"
                     else->"启动游戏"
                 }
+                if(g!=null && ready && !unsupported) Text("准备就绪",color=MaterialTheme.colorScheme.primary)
                 if(unsupported) Text("此版本不受支持，原有文件已保留。")
                 if(l.maintenanceMessage.isNotBlank()) Text(l.maintenanceMessage)
                 Button({
@@ -66,6 +67,9 @@ internal fun Dashboard(l:LauncherState,wide:Boolean,play:(String?)->Unit,account
         }
     }
     val quick:@Composable ()->Unit={
+        if(user?.online==true && user.expiresAt in 1..System.currentTimeMillis()){
+            ActionRow("重新授权","登录已过期，启动时会尝试自动刷新",Icons.Default.AccountCircle,account)
+        }
         if(g!=null){
             ActionRow("模组管理","已安装 "+l.install.mods.size+" 个",Icons.Default.Extension){l.navigate(Page.Mods)}
             ActionRow("实例设置",g.name,Icons.Default.Settings){l.openInstanceDetail(g.id)}

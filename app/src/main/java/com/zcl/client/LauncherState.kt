@@ -41,7 +41,16 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
     private var launchPending = false
     private val gameRunning get() = pendingGame != null
     private var pendingGame by mutableStateOf<Pair<File, String>?>(null)
-    private var modInstallRunning = false
+    var modInstallRunning by mutableStateOf(false)
+        private set
+    var projectProgress by mutableStateOf<DownloadProgress?>(null)
+        private set
+    var projectError by mutableStateOf("")
+        private set
+    var projectResult by mutableStateOf("")
+        private set
+    private var retryProject: (() -> Unit)? = null
+    fun retryProjectInstall() { retryProject?.invoke() }
     var accountsLoaded by mutableStateOf(false)
         private set
     private var catalogLoading by mutableStateOf(true)
@@ -650,22 +659,24 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
         return instance
     }
 
-    fun searchModrinth(query: String) {
-        val instance = activeInstance ?: return
+    fun searchModrinth(query: String, game: String, loader: String) {
+        val targetId = activeInstanceId
+        if (!supported(game)) return
         if (modrinthRunning || instanceBusy || query.isBlank()) return
         modrinthRunning = true
+        modrinthResults = emptyList()
         modrinthMessage = ""
         modSearchJob = viewModelScope.launch {
             try {
-                val results = ModrinthClient.search(query.trim(), instance.versionId, instance.loaderKind)
-                if (activeInstanceId != instance.id) return@launch
+                val results = ModrinthClient.search(query.trim(), game, loader)
+                if (activeInstanceId != targetId) return@launch
                 modrinthResults = results
                 if (modrinthResults.isEmpty()) modrinthMessage = "没有找到匹配的模组。"
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 modrinthMessage = "搜索失败：${error.message}"
             } finally {
-                if (activeInstanceId == instance.id) modrinthRunning = false
+                if (activeInstanceId == targetId) modrinthRunning = false
             }
         }
     }
@@ -673,6 +684,10 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
     fun installModrinth(projectId: String) {
         val instance = activeInstance ?: return
         if (modrinthRunning || instanceBusy || downloadRunning || modImportRunning || launchPending || gameRunning) return
+        projectError = ""
+        projectProgress = null
+        projectResult = ""
+        retryProject = { if(activeInstanceId==instance.id) installModrinth(projectId) else operationError="请先切换至 "+instance.name }
         modInstallRunning = true
         modrinthRunning = true
         modrinthMessage = "准备安装到 ${instance.name}…"
@@ -681,6 +696,7 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
             val ticker = launch {
                 while (true) {
                     progress.getAndSet(null)?.let {
+                        projectProgress = it
                         modrinthMessage = "${it.phase} · ${it.current}" + if (it.totalBytes > 0)
                             " · ${it.doneBytes * 100 / it.totalBytes}%" else ""
                     }
@@ -696,10 +712,12 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
                     }
                 }
                 modrinthMessage = "已安装 $count 个文件到「${instance.name}」"
+                projectResult = modrinthMessage
                 refresh()
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 modrinthMessage = "安装失败：${error.message}"
+                projectError = modrinthMessage
             } finally {
                 ticker.cancel()
                 modInstallRunning = false
@@ -712,6 +730,19 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
         private set
     private var retryAction: (() -> Unit)? = null
     fun retryInstall() { retryAction?.invoke() }
+
+    suspend fun cloudTarget(link:String, manifest:ModImporter.Manifest): String {
+        val url = ModImporter.manifestAddress(link)
+        val snapshot = instances
+        val matching = withContext(Dispatchers.IO) {
+            snapshot.filter { it.versionId==manifest.game && it.loaderKind==manifest.loader &&
+                File(it.rootDir, ".zcl-cloud-source").takeIf(File::isFile)?.readText()==url }
+        }
+        val version = ClientLoader.resolve(manifest.game,manifest.loader,
+            manifest.loaderVersion ?: matching.firstOrNull()?.loaderVersion?.ifBlank { null })
+        val existing = matching.firstOrNull { it.loaderVersion==version }
+        return if(existing==null) "新建实例 · "+manifest.name else "复用实例 · "+existing.name
+    }
 
     fun importMods(link: String, preview: ModImporter.Manifest? = null) {
         lastCloudLink = link

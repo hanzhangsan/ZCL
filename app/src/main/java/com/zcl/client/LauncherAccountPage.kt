@@ -60,6 +60,8 @@ private fun AccountPage(
     onSelect: (String) -> Unit,
     onRemove: (String) -> Unit,
 ) {
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+    var openFailure by remember { mutableStateOf(false) }
     var offlineName by rememberSaveable { mutableStateOf("") }
     PageHeader("账户", "离线账户与 Microsoft 在线账户")
     var selectedAccountId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -105,7 +107,9 @@ private fun AccountPage(
         if (accounts.isEmpty()) OreLabel("请添加离线账户或登录 Microsoft。")
         accounts.sortedByDescending { it.id == active?.id }.forEach { account ->
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(account.name, Modifier.weight(1f), color = OreColors.Text, maxLines = 1)
+                androidx.compose.material3.TextButton(onClick = { onSelect(account.id) }, modifier = Modifier.weight(1f), enabled = !running) {
+                    Text(account.name + if(account.id == active?.id) "  ✓" else "", maxLines = 1)
+                }
                 OreButton("›", Modifier.width(54.dp)) { selectedAccountId = account.id }
             }
             OreDivider()
@@ -150,6 +154,10 @@ private fun AccountPage(
         if (device != null) {
             Spacer(Modifier.height(14.dp))
             OreLabel("1. 在任意设备上打开 ${device.verificationUri}")
+            OreButton("打开 Microsoft 授权页") {
+                openFailure = runCatching { uriHandler.openUri(device.verificationUri.toString()) }.isFailure
+            }
+            if (openFailure) OreLabel("无法打开浏览器，请在其他设备访问上方网址。")
             OreLabel("2. 输入此代码：")
             Spacer(Modifier.height(6.dp))
             Text(

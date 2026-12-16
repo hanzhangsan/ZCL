@@ -29,7 +29,7 @@ import com.zcl.client.ui.OreProgressBar
 
 @Composable
 internal fun DownloadCenter(l:LauncherState,dismiss:()->Unit){
-    var tab by rememberSaveable { mutableIntStateOf(if(l.downloadRunning||l.modImportRunning)0 else if(l.downloadError.isNotEmpty()||l.modImportError.isNotEmpty())2 else 1) }
+    var tab by rememberSaveable { mutableIntStateOf(if(l.downloadRunning||l.modImportRunning||l.modInstallRunning)0 else if(l.projectError.isNotBlank()||l.downloadError.isNotEmpty()||l.modImportError.isNotEmpty())2 else 1) }
     Dialog(dismiss){
         Surface(shape=RoundedCornerShape(30.dp)){
             Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
@@ -49,14 +49,16 @@ internal fun DownloadCenter(l:LauncherState,dismiss:()->Unit){
                         val progress=if(cloud)l.modImportProgress else l.downloadProgress
                         when(tab){0->running;1->!running&&error.isEmpty()&&progress!=null;else->error.isNotEmpty()}
                     }
-                    if(available.isEmpty())Text(listOf("暂无进行中的下载","暂无已完成的任务","暂无失败任务")[tab])
+                    val project=when(tab){0->l.modInstallRunning;1->l.projectResult.isNotEmpty();else->l.projectError.isNotEmpty()}
+                    if(available.isEmpty()&&!project)Text(listOf("暂无进行中的下载","暂无已完成的任务","暂无失败任务")[tab])
                     else ScrollPane(Modifier.fillMaxSize()){
+                        if(project)TaskCard("Modrinth",l.projectProgress,l.projectError,tab==1,l.projectResult){l.retryProjectInstall();if(l.modInstallRunning)tab=0}
                         available.forEach { cloud->
                             TaskCard(if(cloud)"网络导入" else "游戏安装",if(cloud)l.modImportProgress else l.downloadProgress,
                                 if(cloud)l.modImportError else l.downloadError,tab==1,
                                 if(cloud)l.modImportMessage else ""){
                                 if(cloud)l.importMods(l.lastCloudLink) else l.retryInstall()
-                                tab=0
+                                if(l.modImportRunning||l.downloadRunning)tab=0
                             }
                         }
                     }
@@ -77,7 +79,7 @@ private fun TaskCard(title:String,p:DownloadProgress?,error:String,done:Boolean,
                 OreProgressBar(if(done)1f else p.fraction)
                 if(p.totalFiles>0)Text(p.doneFiles.toString()+" / "+p.totalFiles+" 个文件")
                 if(!done&&error.isEmpty())Text(humanBytes(p.bytesPerSecond)+"/s · "+p.current)
-            }else if(error.isBlank())LinearProgressIndicator(Modifier.fillMaxWidth())
+            }else if(error.isBlank()&&!done)LinearProgressIndicator(Modifier.fillMaxWidth())
             if(error.isNotBlank()){Text(error,color=MaterialTheme.colorScheme.error);Button(retry){Text("重试")}}
         }
     }

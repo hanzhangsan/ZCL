@@ -150,7 +150,8 @@ android {
         applicationId = "com.zcl.client"
         minSdk = 32
         targetSdk = 35
-        testInstrumentationRunner = "com.zcl.client.TouchLayoutInstrumentation"
+        testInstrumentationRunner = if (providers.gradleProperty("zclComposeTests").isPresent)
+            "androidx.test.runner.AndroidJUnitRunner" else "com.zcl.client.TouchLayoutInstrumentation"
         versionCode = 36
         versionName = "0.3.1-beta"
         ndk {
@@ -223,6 +224,10 @@ android {
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2025.12.01")
     implementation(composeBom)
+    androidTestImplementation(composeBom)
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.0")

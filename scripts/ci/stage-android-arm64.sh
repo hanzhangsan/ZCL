@@ -40,23 +40,18 @@ assets="$GITHUB_WORKSPACE/app/src/main/assets"
 mkdir -p "$work/jre" "$jni" "$assets/licenses/cloud-debug"
 (
 cd "$work"
-curl -fSL --retry 3 -o jdk.zip https://github.com/MojoLauncher/android-openjdk-build-17-25/releases/download/rolling/jre25-pojav.zip
-echo 'fc3a96bb60b53c55306e93f053f993739cdaa6c4b72824d88f04d990fb868f5a  jdk.zip' | sha256sum -c -
-# Our v0.3.0 release workflow pinned the same r5 archive (12e39c61...).
-# The upstream release URL is gone. Extract only those seven native dependencies
-# and their licenses, never prior application code, signatures or resources.
+# Pin the ZCL distribution built from the verified JRE 25 fc3a96bb... and
+# r5 12e39c61... archives. Both upstream release URLs are mutable or unavailable.
+# Extract only the original runtime allowlist; rebuild all app and bridge code.
 curl -fSL --retry 3 -o runtime-source.apk https://github.com/hanzhangsan/ZCL/releases/download/v0.3.0-debug-ci.47051733834/ZCL-v0.3.0-debug-arm64-v8a.apk
 echo '5cf64964be1a083c587c5335f08afd7443bfb0adf6f77c366d6a48ee4963f8bc  runtime-source.apk' | sha256sum -c -
-unzip -p jdk.zip universal.tar.xz | tar -xJ -C jre
-unzip -p jdk.zip bin-arm64.tar.xz | tar -xJ -C jre
-for name in java net nio zip jimage verify jsig jli syslookup tinyiconv extnet rmi management management_ext management_agent instrument jdwp dt_socket j2gss jaas j2pkcs11 sctp prefs; do
-  install -m 0644 "jre/lib/lib$name.so" "$jni/lib$name.so"
-done
-install -m 0644 jre/lib/server/libjvm.so "$jni/libjvm.so"
-test -s jre/lib/security/cacerts
-test -s jre/lib/modules
-(cd jre; zip -qr "$assets/jre25.zip" lib conf release legal)
-for name in lwjgl lwjgl_opengl lwjgl_stb shaderc spirv-cross openal jemalloc; do
+unzip -p runtime-source.apk assets/jre25.zip > "$assets/jre25.zip"
+unzip -tq "$assets/jre25.zip"
+unzip -p "$assets/jre25.zip" lib/security/cacerts > jre/cacerts
+unzip -p "$assets/jre25.zip" lib/modules > jre/modules
+test -s jre/cacerts
+test -s jre/modules
+for name in java net nio zip jimage verify jsig jli syslookup tinyiconv extnet rmi management management_ext management_agent instrument jdwp dt_socket j2gss jaas j2pkcs11 sctp prefs jvm lwjgl lwjgl_opengl lwjgl_stb shaderc spirv-cross openal jemalloc; do
   unzip -p runtime-source.apk "lib/arm64-v8a/lib$name.so" > "$jni/lib$name.so"
   test -s "$jni/lib$name.so"
 done

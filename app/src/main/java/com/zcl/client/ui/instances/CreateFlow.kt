@@ -99,6 +99,7 @@ private fun VersionList(query:String,onPick:(String)->Unit,cloud:()->Unit){
 
 @Composable
 internal fun CreateFlow(l:LauncherState,tablet:Boolean,dismiss:()->Unit,started:()->Unit){
+    var request by remember {mutableStateOf<kotlinx.coroutines.Job?>(null)}
     var step by rememberSaveable {mutableIntStateOf(0)}
     var query by rememberSaveable {mutableStateOf("")}
     var game by rememberSaveable {mutableStateOf("26.3")}
@@ -106,6 +107,7 @@ internal fun CreateFlow(l:LauncherState,tablet:Boolean,dismiss:()->Unit,started:
     var name by rememberSaveable {mutableStateOf("")}
     var icon by rememberSaveable {mutableIntStateOf(0)}
     var link by rememberSaveable {mutableStateOf(l.manifestUrl)}
+    var target by remember {mutableStateOf("")}
     var preview by remember {mutableStateOf<ModImporter.Manifest?>(null)}
     var busy by remember {mutableStateOf(false)}
     var error by remember {mutableStateOf("")}
@@ -113,7 +115,7 @@ internal fun CreateFlow(l:LauncherState,tablet:Boolean,dismiss:()->Unit,started:
     val scope=rememberCoroutineScope()
     val available=!l.instanceBusy&&!l.downloadRunning&&!l.modImportRunning&&!l.modrinthRunning
     fun back(){
-        error=""
+        request?.cancel();busy=false;error=""
         if(step==0)dismiss() else if(step==4&&preview!=null)preview=null else step=if(step==4)0 else step-1
     }
     Dialog({back()},properties=DialogProperties(usePlatformDefaultWidth=false)){
@@ -157,12 +159,13 @@ internal fun CreateFlow(l:LauncherState,tablet:Boolean,dismiss:()->Unit,started:
                                 if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                                 Button({
                                     busy=true;error=""
-                                    scope.launch{
+                                    request=scope.launch{
                                         try{
                                             val url=ModImporter.manifestAddress(link)
                                             val result=ModImporter.read(url){}
                                             check(result.game in ClientLoader.versions){"此版本尚未适配"}
                                             check(result.loader!="vanilla"||result.entries.isEmpty()){"模组需要加载器"}
+                                            target=l.cloudTarget(url,result)
                                             if(step==4){l.changeManifestUrl(url);preview=result}
                                         }catch(e:CancellationException){throw e}
                                         catch(e:Exception){error=e.message?:"读取失败，请重试"}
@@ -172,7 +175,7 @@ internal fun CreateFlow(l:LauncherState,tablet:Boolean,dismiss:()->Unit,started:
                             }else{
                                 Text(manifest.name,style=MaterialTheme.typography.titleLarge)
                                 Text(manifest.game+" · "+manifest.loader+" · "+manifest.entries.size+" 个模组")
-                                Text("优先复用同一来源、游戏及加载器版本的实例，其他情况创建独立实例。")
+                                Text(target)
                                 Button({l.importMods(link,manifest);started()},enabled=available){Text("确认导入")}
                             }
                         }

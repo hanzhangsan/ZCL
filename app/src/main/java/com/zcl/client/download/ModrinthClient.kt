@@ -14,6 +14,7 @@ internal data class ModrinthHit(
     val title: String,
     val description: String,
     val downloads: Long,
+    val iconUrl: String? = null,
 )
 
 /**
@@ -47,6 +48,7 @@ internal object ModrinthClient {
                         title = hit.optString("title", hit.optString("slug")),
                         description = hit.optString("description"),
                         downloads = hit.optLong("downloads", 0),
+                        iconUrl = hit.optString("icon_url").takeIf { it.startsWith("https://cdn.modrinth.com/") },
                     )
                 )
             }
