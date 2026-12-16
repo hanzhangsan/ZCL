@@ -27,8 +27,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object ClientLoader {
-    // The bundled ARM64 runtime has a verified Minecraft 26.3 renderer ABI.
-    val versions = listOf("26.3")
+    // The bundled ARM64 runtime has a verified 26.3 renderer ABI. 26.2 is experimental.
+    val versions = listOf("26.3", "26.2")
 
     suspend fun resolve(game: String, loader: String, requested: String? = null): String = withContext(Dispatchers.IO) {
         check(game in versions) { "不支持的游戏版本：$game" }

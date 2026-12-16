@@ -1,6 +1,7 @@
 package com.zcl.client
 
 import android.app.Application
+import com.zcl.client.download.ClientLoader
 import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
@@ -41,6 +42,8 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
     private val gameRunning get() = pendingGame != null
     private var pendingGame by mutableStateOf<Pair<File, String>?>(null)
     private var modInstallRunning = false
+    var accountsLoaded by mutableStateOf(false)
+        private set
     private var catalogLoading by mutableStateOf(true)
     private var mutatingInstance by mutableStateOf(false)
     private var deletingInstance by mutableStateOf(false)
@@ -166,7 +169,7 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 authStatus = error.message ?: "读取账户失败"
-            }
+            } finally { accountsLoaded = true }
             try {
                 withContext(Dispatchers.IO) { files.ensureJre() }
             } catch (error: Exception) {
@@ -222,6 +225,7 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
         loaderVersion: String,
         onCreated: () -> Unit,
     ) {
+        if (!supported(versionId)) return
         changeInstances("创建实例", onSuccess = {
             resetModSearch()
             refresh()
@@ -232,7 +236,14 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
         }
     }
 
+    private fun supported(version: String): Boolean {
+        if (version in ClientLoader.versions) return true
+        operationError = "暂不支持 $version，Vulkan 启动器最低版本为 26.2。原有文件已保留。"
+        return false
+    }
+
     fun duplicateInstance(id: String) {
+        if (!supported(instances.firstOrNull { it.id == id }?.versionId ?: return)) return
         changeInstances("复制实例") { instanceStore.duplicate(id) }
     }
 
@@ -493,6 +504,7 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
     suspend fun launchIntent(instanceId: String? = null): Intent? {
         if (launchPending || gameRunning || downloadRunning || modImportRunning || modInstallRunning || instanceBusy) return null
         val instance = instances.firstOrNull { it.id == instanceId } ?: activeInstance ?: return null
+        if (!supported(instance.versionId)) return null
         launchPending = true
         return try {
             operations.useFiles(instance) {
@@ -582,6 +594,7 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
 
     fun startDownload() {
         val instance = activeInstance ?: return
+        if (!supported(instance.versionId)) return
         runDownload(false) { progress ->
             withContext(Dispatchers.IO) {
                 check(!instance.installPending.exists() || !File(instance.rootDir, ".zcl-cloud-source").isFile) {
@@ -596,6 +609,7 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
     }
 
     fun createAndDownload(name: String, versionId: String, loaderKind: String): Boolean {
+        if (!supported(versionId)) return false
         if (downloadRunning || modImportRunning || modInstallRunning || launchPending || gameRunning || instanceBusy) return false
         runDownload(false) { progress ->
             val version = com.zcl.client.download.ClientLoader.resolve(versionId, loaderKind)

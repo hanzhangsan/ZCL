@@ -19,6 +19,7 @@ public final class InputRegression {
         stackSplit();
         touchMetadata();
         surfaceStartup();
+        boundaryRegression();
         System.out.println("ZCL input regression checks passed");
     }
 
@@ -222,6 +223,47 @@ public final class InputRegression {
         check(takeover.stream().map(Event::action).toList().equals(List.of(
                 MenuGesture.Action.DOWN, MenuGesture.Action.CANCEL,
                 MenuGesture.Action.DOWN)), "handoff cancels the old press before the new one");
+    }
+
+    private static void boundaryRegression() {
+        for (int width : new int[]{1, 65535}) {
+            for (int height : new int[]{1, 65535}) {
+                for (int flags = 0; flags < 8; flags++) {
+                    State state = new State(123, (flags & 1) != 0, (flags & 2) != 0,
+                            (flags & 4) != 0, width, height);
+                    check(state.equals(State.unpack(state.pack())), "state boundary round trip");
+                }
+            }
+        }
+        check(new State(1, false, false, false, 65536, 1).pack() == 0, "width overflow rejected");
+        check(new State(1, false, false, false, 1, 65536).pack() == 0, "height overflow rejected");
+        check(InputCoordinates.touchJeiLeftFrom(InputCoordinates.touchJeiLeft(-1)) == -1,
+                "missing JEI layout remains absent");
+        check(InputCoordinates.touchJeiLeftFrom(InputCoordinates.touchJeiLeft(Integer.MAX_VALUE)) == 16382,
+                "JEI edge saturates");
+        Viewport viewport = new Viewport(10, 20, 100, 50);
+        check(viewport.contains(10, 20), "top left inclusive");
+        check(!viewport.contains(110, 20) && !viewport.contains(10, 70), "far edges exclusive");
+        Point clamped = viewport.normalize(-100, 999);
+        check(clamped.x() == 0 && clamped.y() == Math.nextDown(1.0), "drag clamps into viewport");
+        for (int size = 2; size <= 99; size++) {
+            for (int count = 1; count < size; count++) {
+                StackSplit.Plan plan = StackSplit.plan(size, count);
+                check(plan.firstTake() - plan.putBack() == count && plan.putBack() >= 0,
+                        "every valid split preserves count");
+                check(plan.firstButton() == (count <= size / 2 + size % 2 ? 1 : 0),
+                        "split chooses correct initial button");
+            }
+        }
+        for (int count : new int[]{-1, 0, 8, 9}) {
+            boolean rejected = false;
+            try {
+                StackSplit.plan(8, count);
+            } catch (IllegalArgumentException expected) {
+                rejected = true;
+            }
+            check(rejected, "invalid split rejected");
+        }
     }
 
     private static void close(double value, double expected, String description) {
