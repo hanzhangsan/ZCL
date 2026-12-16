@@ -488,8 +488,8 @@ private fun EditorSidePanel(
 ) {
     Column(
         modifier.fillMaxHeight()
-            .background(OreColors.Background.copy(alpha = 1f))
-            .border(1.dp, OreColors.Border)
+            .background(OreColors.Background, RoundedCornerShape(24.dp))
+            .border(1.dp, OreColors.Border, RoundedCornerShape(24.dp))
             // Make the whole opaque surface a hit target, including gaps between controls.
             .pointerInput(Unit) {
                 awaitPointerEventScope {
@@ -518,7 +518,7 @@ private fun PanelHeading(title: String) {
 private fun PanelEdgeButton(glyph: String, label: String, modifier: Modifier, onClick: () -> Unit) {
     Box(
         modifier.size(40.dp, 48.dp)
-            .background(OreColors.SurfaceRaised, RoundedCornerShape(7.dp))
+            .background(OreColors.SurfaceRaised, RoundedCornerShape(24.dp))
             .semantics { contentDescription = label }
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -528,7 +528,7 @@ private fun PanelEdgeButton(glyph: String, label: String, modifier: Modifier, on
 @Composable
 private fun EditorPreference(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().background(OreColors.Surface, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp),
+        Modifier.fillMaxWidth().background(OreColors.Surface, RoundedCornerShape(18.dp)).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, Modifier.weight(1f), color = OreColors.Text, fontSize = 13.sp)

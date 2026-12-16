@@ -1,171 +1,171 @@
 package com.zcl.client
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.zcl.client.auth.Account
-import com.zcl.client.ui.OreButton
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.zcl.client.download.ClientLoader
+import kotlinx.coroutines.launch
+
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
 import com.zcl.client.ui.OreColors
 
-internal enum class Page(val label: String) {
-    Home("首页"),
-    Instances("实例"),
-    Mods("模组"),
-    Downloads("下载"),
-    Account("账户"),
-    Settings("设置"),
+internal enum class Page(val label:String) {
+    Home("首页"), Instances("游戏库"), Explore("探索"), Settings("设置"),
+    Mods("模组管理"), Downloads("下载中心"), Account("账户")
 }
-
-internal enum class SettingsRoute(val title: String) {
-    TouchControls("触控键位"),
-    Logs("日志"),
-    About("关于"),
+internal enum class SettingsRoute(val title:String) {
+    TouchControls("触控键位"), Logs("日志"), About("关于")
 }
 
 @Composable
-internal fun LauncherApp(launcher: LauncherState, onLaunch: (String?) -> Unit, onLaunchG1: () -> Unit) {
-    val page = launcher.page
-    val activeInstance = launcher.activeInstance
-    val instanceDetail = launcher.instanceDetail
-    val settingsRoute = launcher.settingsRoute
-    val scrollStates = remember { mutableMapOf<String, ScrollState>() }
-
-    BackHandler(enabled = instanceDetail != null || settingsRoute != null && settingsRoute != SettingsRoute.TouchControls) { launcher.back() }
-
-    if (settingsRoute == SettingsRoute.TouchControls) {
-        TouchLayoutEditor(activeInstance, launcher::closeSettingsRoute)
-        return
+internal fun Brand(){
+    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+        Image(painterResource(R.mipmap.ic_zcl_launcher),null,Modifier.size(44.dp).drawWithContent {
+            val u=size.width/192f
+            val mask=Path().apply {
+                addRect(androidx.compose.ui.geometry.Rect(86*u,29*u,106*u,50*u))
+                moveTo(38*u,87*u);lineTo(96*u,56*u);lineTo(154*u,87*u)
+                lineTo(153*u,148*u);lineTo(96*u,175*u);lineTo(39*u,148*u);close()
+            }
+            clipPath(mask){ this@drawWithContent.drawContent() }
+        })
+        Text("ZCL",fontSize=25.sp,fontWeight=FontWeight.Black)
     }
+}
 
-    BoxWithConstraints(
-        Modifier
-            .fillMaxSize()
-            .background(OreColors.Background)
-            .windowInsetsPadding(WindowInsets.safeDrawing),
-    ) {
-        val wide = maxWidth >= 700.dp && maxWidth > maxHeight
-        val routeKey = when {
-            instanceDetail != null -> "instance-${instanceDetail.name}"
-            settingsRoute != null -> "settings-${settingsRoute.name}"
-            else -> "page-${page.name}"
-        }
-        val contentScroll = scrollStates.getOrPut(routeKey) { ScrollState(0) }
-        val content: @Composable () -> Unit = {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                Column(
-                    Modifier
-                        .fillMaxHeight()
-                        .widthIn(max = 1000.dp)
-                        .fillMaxWidth()
-                        .verticalScroll(contentScroll)
-                        .padding(if (wide) 28.dp else 18.dp),
-                ) {
-                    if (launcher.operationError.isNotEmpty()) {
-                        Text(launcher.operationError, color = OreColors.Red, fontSize = 12.sp)
+@Composable
+internal fun Forest(modifier:Modifier){
+    Image(painterResource(R.drawable.zcl_forest),null,modifier,contentScale=ContentScale.Crop)
+}
+
+@Composable
+internal fun ActionRow(title:String,subtitle:String="",icon:ImageVector=Icons.Default.Settings,onClick:()->Unit){
+    ListItem(headlineContent={Text(title,fontWeight=FontWeight.SemiBold)},
+        supportingContent=if(subtitle.isEmpty()) null else ({ Text(subtitle) }),
+        leadingContent={Icon(icon,null,tint=MaterialTheme.colorScheme.primary)},
+        trailingContent={Icon(Icons.Default.ChevronRight,null)},
+        colors=ListItemDefaults.colors(containerColor=MaterialTheme.colorScheme.surfaceContainer),
+        modifier=Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable(onClick=onClick))
+}
+
+@Composable
+internal fun ScrollPane(modifier:Modifier=Modifier,body:@Composable ColumnScope.()->Unit){
+    Column(modifier.verticalScroll(rememberScrollState()).padding(bottom=24.dp),
+        verticalArrangement=Arrangement.spacedBy(12.dp),content=body)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun LauncherApp(launcher:LauncherState,onLaunch:(String?)->Unit,onLaunchG1:()->Unit){
+    val l=launcher
+    val style=LocalAppearance.current
+    var overlay by rememberSaveable { mutableStateOf("") }
+    var experimental by rememberSaveable { mutableStateOf<String?>(null) }
+    val play:(String?)->Unit={ id->
+        val target=l.instances.firstOrNull { it.id==id }?:l.activeInstance
+        if(target?.versionId=="26.2"&&style["ack26"]!="yes") experimental=target.id
+        else onLaunch(id)
+    }
+    if(!l.accountsLoaded){ Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){CircularProgressIndicator()};return }
+    if(l.settingsRoute==SettingsRoute.TouchControls){ TouchLayoutEditor(l.activeInstance,l::closeSettingsRoute);return }
+    val holder=rememberSaveableStateHolder()
+    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)){
+        val tablet=style.layout==2||style.layout==0&&maxWidth>=600.dp
+        val homeWide=tablet&&maxWidth>=680.dp
+        val split=tablet&&maxWidth>=840.dp
+        val rail=tablet&&maxWidth>=480.dp
+        val pages=listOf(Page.Home,Page.Instances,Page.Explore,Page.Settings)
+        val icons=listOf(Icons.Default.Home,Icons.Default.LibraryBooks,Icons.Default.Explore,Icons.Default.Settings)
+        val create={overlay="create"}
+        val downloads={overlay="downloads"}
+        val account={overlay="account"}
+        val switch={overlay="switch"}
+        val ready=style["welcome"]=="yes"
+        if(!ready||l.activeAccount==null){
+            Welcome(l,tablet&&maxWidth>=600.dp,create,ready)
+        }else{
+            BackHandler(l.page!=Page.Home && l.page!=Page.Settings && l.instanceDetail==null){l.navigate(Page.Home)}
+            Row(Modifier.fillMaxSize()){
+                if(rail) NavigationRail {
+                    Column(Modifier.fillMaxHeight().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp,Alignment.CenterVertically)){
+                        pages.forEachIndexed { i,p-> NavigationRailItem(l.page==p,{l.navigate(p)},{Icon(icons[i],null)},label={Text(p.label)}) }
                     }
-                    when {
-                        page == Page.Instances && instanceDetail != null -> InstanceDetailPage(
-                            instance = instanceDetail,
-                            state = if (instanceDetail.id == launcher.activeInstanceId) launcher.install else null,
-                            renderHeight = launcher.renderHeight,
-                            memoryMb = launcher.memoryMb,
-                            onBack = launcher::closeInstanceDetail,
-                            onPlay = { onLaunch(instanceDetail.id) },
-                            onDuplicate = { launcher.duplicateInstance(instanceDetail.id) },
-                            instanceBusy = launcher.instanceBusy,
-                            canDelete = !launcher.instanceBusy && !launcher.downloadRunning &&
-                                !launcher.modImportRunning && !launcher.modrinthRunning,
-                            onDelete = { launcher.deleteInstance(instanceDetail.id) },
-                        )
-                        settingsRoute == SettingsRoute.Logs -> {
-                            BackRow(launcher::closeSettingsRoute)
-                            LogsPage(
-                                logName = launcher.logName,
-                                logText = launcher.logText,
-                                crashReports = launcher.install.crashReports,
-                                onLatest = { launcher.loadLog("latest.log") },
-                                onProbe = { launcher.loadLog("jvm-launch.log") },
-                                onAffinity = { launcher.loadLog("affinity.log") },
-                                onInputStartup = { launcher.loadLog("input-startup.log") },
-                                onGraphics = { launcher.loadLog("graphics.log") },
-                                onCrash = { launcher.loadLog(it.name, it) },
-                                onLaunchG1 = onLaunchG1,
-                                onRunSmoke = launcher::runSmoke,
-                                smoke = launcher.smoke,
-                                smokeRunning = launcher.smokeRunning,
-                            )
-                        }
-                        settingsRoute == SettingsRoute.About -> {
-                            BackRow(launcher::closeSettingsRoute)
-                            AboutPage(launcher.install)
-                        }
-                        else -> when (page) {
-                            Page.Home -> HomeRoute(launcher, onLaunch)
-                            Page.Instances -> InstancesRoute(launcher, onLaunch)
-                            Page.Mods -> ModsRoute(launcher)
-                            Page.Downloads -> DownloadsRoute(launcher)
-                            Page.Account -> AccountRoute(launcher)
-                            Page.Settings -> SettingsRoute(launcher)
+                }
+                Column(Modifier.weight(1f).fillMaxHeight()){
+                    Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
+                        Brand()
+                        Spacer(Modifier.weight(1f))
+                        if(l.downloadRunning||l.modImportRunning||l.modrinthRunning) CircularProgressIndicator(Modifier.size(18.dp))
+                        IconButton(downloads){Icon(Icons.Default.Download,"下载中心")}
+                        IconButton(account){Icon(Icons.Default.AccountCircle,"切换账户")}
+                    }
+                    Column(Modifier.weight(1f).padding(horizontal=if(split) 26.dp else 16.dp)){
+                        if(l.operationError.isNotBlank()) Text(l.operationError,Modifier.heightIn(max=90.dp).verticalScroll(rememberScrollState()),color=MaterialTheme.colorScheme.error)
+                        holder.SaveableStateProvider(l.page.name){
+                            when(l.page){
+                                Page.Home->Dashboard(l,homeWide,play,account,switch,create,downloads)
+                                Page.Instances->Library(l,split,create,play)
+                                Page.Settings->PreferencesScreen(l,split,onLaunchG1)
+                                Page.Explore->ExploreScreen(l,split,switch,create)
+                                Page.Mods->ScrollPane { ModsRoute(l) }
+                                Page.Account->ScrollPane { AccountRoute(l) }
+                                Page.Downloads->ScrollPane { ActionRow("下载中心",onClick=downloads) }
+                            }
                         }
                     }
-                    Spacer(Modifier.height(32.dp))
+                    if(!rail) NavigationBar {
+                        pages.forEachIndexed { i,p-> NavigationBarItem(l.page==p,{l.navigate(p)},{Icon(icons[i],null)},label={Text(p.label)}) }
+                    }
                 }
             }
         }
-        if (wide) {
-            Row(Modifier.fillMaxSize()) {
-                SideNav(page, launcher::navigate)
-                Box(Modifier.weight(1f)) { content() }
-            }
-        } else {
-            Column(Modifier.fillMaxSize()) {
-                TopTabStrip(page, launcher::navigate)
-                Box(Modifier.weight(1f)) { content() }
+        val dismiss={overlay=""}
+        when(overlay){
+            "create"->CreateFlow(l,tablet,dismiss,{ overlay=if(ready) "downloads" else "" })
+            "downloads"->DownloadCenter(l,dismiss)
+            "account","switch"->{
+                val content:@Composable ()->Unit={
+                    ScrollPane(Modifier.fillMaxWidth().padding(18.dp)){
+                        if(overlay=="account") AccountRoute(l) else {
+                            Text("切换实例",style=MaterialTheme.typography.headlineSmall)
+                            l.instances.forEach { g->ActionRow(g.name,g.versionId+" · "+g.loaderTitle,if(g.id==l.activeInstanceId) Icons.Default.Check else Icons.Default.Layers){l.selectInstance(g.id);dismiss()} }
+                            Button(create){Text("新建实例")}
+                        }
+                    }
+                }
+                if(tablet) Dialog(dismiss){ Surface(shape=RoundedCornerShape(28.dp)){content()} }
+                else ModalBottomSheet(onDismissRequest=dismiss){content()}
             }
         }
+        experimental?.let { id->
+            AlertDialog(onDismissRequest={experimental=null},title={Text("26.2 实验性支持")},text={Text("此版本的 Vulkan 渲染、模组加载和 SDL 输入尚未完成真机验证。建议先备份存档。")},
+                confirmButton={TextButton({style.update("ack26","yes");experimental=null;onLaunch(id)}){Text("继续启动")}},
+                dismissButton={TextButton({experimental=null}){Text("取消")}})
+        }
     }
-}
-
-@Composable
-private fun BackRow(onBack: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        OreButton("← 返回", Modifier.width(120.dp)) { onBack() }
-    }
-    Spacer(Modifier.height(12.dp))
 }
 
 internal fun formatLastPlayed(at: Long): String =
@@ -180,94 +180,6 @@ internal fun humanBytes(bytes: Long): String = when {
 }
 
 internal fun jreDisplay(version: String): String = if (version == "missing") "缺失" else version
-
-@Composable
-private fun SideNav(page: Page, onSelect: (Page) -> Unit) {
-    Column(
-        Modifier
-            .width(210.dp)
-            .fillMaxHeight()
-            .background(OreColors.Surface)
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-    ) {
-        Text("ZCL", color = OreColors.GreenBright, fontSize = 30.sp, fontWeight = FontWeight.Black)
-        Text("Java 26.3 / Android", color = OreColors.TextMuted, fontSize = 11.sp)
-        Spacer(Modifier.height(22.dp))
-        Page.entries.forEach { p ->
-            val selected = p == page
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 2.dp)
-                    .background(
-                        if (selected) OreColors.Green.copy(alpha = 0.22f) else Color.Transparent,
-                        RoundedCornerShape(8.dp)
-                    )
-                    .clickable { onSelect(p) }
-                    .padding(horizontal = 12.dp, vertical = 11.dp)
-            ) {
-                Text(
-                    p.label,
-                    color = if (selected) OreColors.GreenBright else OreColors.Text,
-                    fontSize = 14.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                )
-            }
-        }
-        Spacer(Modifier.height(24.dp))
-        Text(
-            "NOT AN OFFICIAL\nMINECRAFT PRODUCT",
-            color = OreColors.TextMuted.copy(alpha = 0.7f),
-            fontSize = 9.sp,
-            lineHeight = 12.sp,
-        )
-        Text(
-            "非 Minecraft 官方产品",
-            color = OreColors.TextMuted.copy(alpha = 0.7f),
-            fontSize = 9.sp,
-            lineHeight = 12.sp,
-        )
-    }
-}
-
-@Composable
-private fun TopTabStrip(page: Page, onSelect: (Page) -> Unit) {
-    val pages = Page.entries
-    val listState = rememberLazyListState()
-    LaunchedEffect(page) {
-        val index = pages.indexOf(page)
-        if (index >= 0) listState.animateScrollToItem(index)
-    }
-    LazyRow(
-        Modifier
-            .fillMaxWidth()
-            .background(OreColors.Surface),
-        state = listState,
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        itemsIndexed(pages) { _, p ->
-            val selected = p == page
-            Box(
-                Modifier
-                    .background(
-                        if (selected) OreColors.Green.copy(alpha = 0.22f) else Color.Transparent,
-                        RoundedCornerShape(8.dp),
-                    )
-                    .clickable { onSelect(p) }
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-            ) {
-                Text(
-                    p.label,
-                    color = if (selected) OreColors.GreenBright else OreColors.Text,
-                    fontSize = 13.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                )
-            }
-        }
-    }
-}
 
 @Composable
 internal fun PageHeader(title: String, subtitle: String) {

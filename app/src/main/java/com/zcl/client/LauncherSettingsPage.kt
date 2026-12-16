@@ -28,8 +28,9 @@ import com.zcl.client.ui.OreStatRow
 import com.zcl.client.ui.OreValue
 
 @Composable
-internal fun SettingsRoute(launcher: LauncherState) {
+internal fun SettingsRoute(launcher: LauncherState, section: Int) {
     SettingsPage(
+        section = section,
         state = launcher.install,
         renderHeight = launcher.renderHeight,
         memoryMb = launcher.memoryMb,
@@ -67,6 +68,7 @@ internal fun graphicsPresetLabel(preset: String): String = when (preset) {
 
 @Composable
 private fun SettingsPage(
+    section: Int,
     state: InstallState,
     renderHeight: Int,
     memoryMb: Int,
@@ -93,13 +95,8 @@ private fun SettingsPage(
     onClearCache: () -> Unit,
     maintenanceMessage: String,
 ) {
-    PageHeader("设置", "触控、图形、Java 运行时与诊断")
-
-    OreCard {
-        OreButton("触控键位", Modifier.fillMaxWidth(), onClick = onOpenTouchControls)
-    }
-    Spacer(Modifier.height(14.dp))
-
+    when(section){
+        2 -> {
     OreCard(accent = OreColors.Green) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             OreSectionTitle("画面配置")
@@ -122,28 +119,6 @@ private fun SettingsPage(
                 }
             }
             OreLabel("分辨率在下次启动时生效。")
-        }
-    }
-    Spacer(Modifier.height(14.dp))
-    OreCard {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            OreSectionTitle("实验性功能")
-            OreButton(if (eventInput) "事件输入：开" else "事件输入：关") {
-                onEventInputChange(!eventInput)
-            }
-            OreLabel("由游戏主动发布窗口和界面状态。钩子不可用时使用兼容输入。")
-            OreButton(if (performanceCapture) "性能采集：开" else "性能采集：关") {
-                onPerformanceCaptureChange(!performanceCapture)
-            }
-            OreLabel("下次启动游戏后生效。开启后可通过 ADB 采集帧呈现和触控延迟。")
-            OreButton(if (surfaceViewExperiment) "SurfaceView：开" else "SurfaceView：关") {
-                onSurfaceViewExperimentChange(!surfaceViewExperiment)
-            }
-            OreLabel("使用独立画面合成层，下次启动游戏后生效。启动失败时回退到 TextureView。")
-            OreButton(if (coreExperiment) "大小核实验：开" else "大小核实验：关") {
-                onCoreExperimentChange(!coreExperiment)
-            }
-            OreLabel("根据可用核心、线程身份和热状态决定是否绑定。重启游戏后生效。")
         }
     }
     Spacer(Modifier.height(14.dp))
@@ -229,6 +204,9 @@ private fun SettingsPage(
         OreLabel("设置在此实例下次启动时生效。图形预设同时调整渲染距离和模拟距离。")
     }
     Spacer(Modifier.height(14.dp))
+
+        }
+        5 -> {
     OreCard {
         OreSectionTitle("Java 运行时")
         Spacer(Modifier.height(10.dp))
@@ -263,6 +241,9 @@ private fun SettingsPage(
         }
     }
     Spacer(Modifier.height(14.dp))
+
+        }
+        6 -> {
     OreCard {
         OreSectionTitle("SoC 兼容性诊断") {
             OreButton(if (socRunning) "检测中…" else "运行诊断", enabled = !socRunning) { onRunSoc() }
@@ -281,12 +262,7 @@ private fun SettingsPage(
         }
     }
     Spacer(Modifier.height(14.dp))
-    OreCard {
-        OreSectionTitle("更多")
-        Spacer(Modifier.height(10.dp))
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OreButton("日志", Modifier.width(72.dp)) { onOpenLogs() }
-            OreButton("关于", Modifier.width(72.dp)) { onOpenAbout() }
+
         }
     }
 }

@@ -60,7 +60,7 @@ private fun AccountPage(
     onSelect: (String) -> Unit,
     onRemove: (String) -> Unit,
 ) {
-    var offlineName by remember { mutableStateOf("") }
+    var offlineName by rememberSaveable { mutableStateOf("") }
     PageHeader("账户", "离线账户与 Microsoft 在线账户")
     var selectedAccountId by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmRemoval by rememberSaveable { mutableStateOf(false) }
@@ -102,7 +102,7 @@ private fun AccountPage(
     }
     OreCard(accent = if (active != null) OreColors.Green else null) {
         OreSectionTitle("账户列表")
-        if (accounts.isEmpty()) OreLabel("尚未添加账户。启动时将使用离线开发配置。")
+        if (accounts.isEmpty()) OreLabel("请添加离线账户或登录 Microsoft。")
         accounts.sortedByDescending { it.id == active?.id }.forEach { account ->
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(account.name, Modifier.weight(1f), color = OreColors.Text, maxLines = 1)

@@ -592,10 +592,13 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
             ?: error("所选账户在启动期间已移除")
     }
 
+    fun instanceIcon(id: String) = settings.getInt("icon."+id,0)
+
     fun startDownload() {
         val instance = activeInstance ?: return
         if (!supported(instance.versionId)) return
         runDownload(false) { progress ->
+            retryAction = { if (activeInstanceId == instance.id) startDownload() else operationError = "请先切换至 "+instance.name }
             withContext(Dispatchers.IO) {
                 check(!instance.installPending.exists() || !File(instance.rootDir, ".zcl-cloud-source").isFile) {
                     "请从云端导入卡片重试此实例的安装"
@@ -608,12 +611,15 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
         }
     }
 
-    fun createAndDownload(name: String, versionId: String, loaderKind: String): Boolean {
+    fun createAndDownload(name: String, versionId: String, loaderKind: String, icon: Int = 0): Boolean {
         if (!supported(versionId)) return false
         if (downloadRunning || modImportRunning || modInstallRunning || launchPending || gameRunning || instanceBusy) return false
         runDownload(false) { progress ->
+            retryAction = { createAndDownload(name, versionId, loaderKind, icon) }
             val version = com.zcl.client.download.ClientLoader.resolve(versionId, loaderKind)
             val instance = newInstallInstance(name, versionId, loaderKind, version)
+            settings.edit().putInt("icon."+instance.id, icon).apply()
+            retryAction = { if (activeInstanceId == instance.id) startDownload() else operationError = "请先切换至 "+instance.name }
             installs.provision(instance) {
                 val budget = modParallel
                 com.zcl.client.download.downloadConnections(budget).use { installs.install(instance, budget, progress, it) }
@@ -702,11 +708,17 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
         }
     }
 
-    fun importMods(link: String) {
+    var lastCloudLink by mutableStateOf("")
+        private set
+    private var retryAction: (() -> Unit)? = null
+    fun retryInstall() { retryAction?.invoke() }
+
+    fun importMods(link: String, preview: ModImporter.Manifest? = null) {
+        lastCloudLink = link
         runDownload(true) { progress ->
             val url = ModImporter.manifestAddress(link)
             progress(DownloadProgress("正在读取云端清单", 0, 0, 0, 0, ""))
-            val manifest = ModImporter.read(url) {
+            val manifest = preview ?: ModImporter.read(url) {
                 progress(DownloadProgress("云端清单连接中断，正在重试", 0, 0, 0, 0, ""))
             }
             check(manifest.loader != "vanilla" || manifest.entries.isEmpty()) { "含模组的清单必须指定模组加载器" }
