@@ -27,6 +27,12 @@ install -m 0644 sdl-build/libSDL3.so "$jni/libSDL3.so"
 
 )
 
+# Run source checks before fetching binary runtime archives. Packaging below still
+# requires every pinned dependency and the independent APK verifier.
+if [[ "${GITHUB_EVENT_NAME:-}" == push ]]; then
+  gradle --no-daemon --continue --stacktrace "-Porg.gradle.java.installations.paths=$JAVA_HOME,$ZCL_CI_JDK25" :app:testInput :app:compileDebugKotlin
+fi
+
 # Stage checksum-pinned ARM64 runtime candidates
 work="$RUNNER_TEMP/zcl-runtime"
 jni="$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a"
