@@ -74,7 +74,7 @@ internal fun LauncherTheme(content:@Composable ()->Unit) {
             surfaceContainerHighest=Color(s.surfaceVariant),surfaceContainerLowest=Color(s.surface))
     }
     CompositionLocalProvider(LocalAppearance provides style) {
-        MaterialTheme(colorScheme=colors, motionScheme=MotionScheme.expressive(), shapes=Shapes(medium=RoundedCornerShape(20.dp),large=RoundedCornerShape(28.dp),extraLarge=RoundedCornerShape(36.dp))) {
+        MaterialTheme(colorScheme=colors, shapes=Shapes(medium=RoundedCornerShape(20.dp),large=RoundedCornerShape(28.dp),extraLarge=RoundedCornerShape(36.dp))) {
             Surface(Modifier.fillMaxSize(), color=colors.background) { content() }
         }
     }

@@ -1,6 +1,6 @@
 package com.zcl.client
 
-import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -60,7 +60,7 @@ internal fun Dashboard(l:LauncherState,wide:Boolean,play:(String?)->Unit,account
                         !ready->{l.startDownload();downloads()}
                         else->play(g.id)
                     }
-                },Modifier.fillMaxWidth().heightIn(min=68.dp),enabled=!l.launchPending&&(busy||!l.instanceBusy)){
+                },Modifier.fillMaxWidth().animateContentSize().heightIn(min=68.dp),enabled=!l.launchPending&&(busy||!l.instanceBusy)){
                     Icon(if(ready) Icons.Default.PlayArrow else Icons.Default.Add,null)
                     Text(action,fontSize=19.sp)
                 }
