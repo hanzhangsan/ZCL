@@ -92,6 +92,10 @@ internal fun LauncherApp(launcher:LauncherState,onLaunch:(String?)->Unit,onLaunc
     if(!l.accountsLoaded){ Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){CircularProgressIndicator()};return }
     if(l.settingsRoute==SettingsRoute.TouchControls){ TouchLayoutEditor(l.activeInstance,l::closeSettingsRoute);return }
     val holder=rememberSaveableStateHolder()
+    val entryUser=remember(overlay){ l.activeAccountId }
+    LaunchedEffect(l.activeAccountId,overlay){
+        if(overlay=="account" && entryUser!=l.activeAccountId) overlay=""
+    }
     BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)){
         val tablet=style.layout==2||style.layout==0&&maxWidth>=600.dp
         val homeWide=tablet&&maxWidth>=680.dp
@@ -118,12 +122,16 @@ internal fun LauncherApp(launcher:LauncherState,onLaunch:(String?)->Unit,onLaunc
                     Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
                         Brand()
                         Spacer(Modifier.weight(1f))
-                        if(l.downloadRunning||l.modImportRunning||l.modrinthRunning) CircularProgressIndicator(Modifier.size(18.dp))
+                        if(l.downloadRunning||l.modImportRunning||l.modInstallRunning) CircularProgressIndicator(Modifier.size(18.dp))
                         IconButton(downloads){Icon(Icons.Default.Download,"下载中心")}
                         IconButton(account){Icon(Icons.Default.AccountCircle,"切换账户")}
                     }
                     Column(Modifier.weight(1f).padding(horizontal=if(split) 26.dp else 16.dp)){
-                        if(l.operationError.isNotBlank()) Text(l.operationError,Modifier.heightIn(max=90.dp).verticalScroll(rememberScrollState()),color=MaterialTheme.colorScheme.error)
+                        if(l.operationError.isNotBlank()) Row(verticalAlignment=Alignment.CenterVertically){
+                            Text(l.operationError,Modifier.weight(1f).heightIn(max=90.dp).verticalScroll(rememberScrollState()),color=MaterialTheme.colorScheme.error)
+                            TextButton({l.openSettingsRoute(SettingsRoute.Logs)}){Text("日志")}
+                            IconButton(l::dismissError){Icon(Icons.Default.Close,"关闭提示")}
+                        }
                         holder.SaveableStateProvider(l.page.name){
                             when(l.page){
                                 Page.Home->Dashboard(l,homeWide,play,account,switch,create,downloads)

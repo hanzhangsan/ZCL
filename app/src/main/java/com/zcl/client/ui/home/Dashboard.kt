@@ -42,6 +42,7 @@ internal fun Dashboard(l:LauncherState,wide:Boolean,play:(String?)->Unit,account
                 if(g!=null) Text(g.versionId+" · "+g.loaderTitle+if(g.versionId=="26.2")" · 实验性" else "")
                 val ready=l.install.runtimeReady&&l.install.instanceId==g?.id
                 val action=when {
+                    l.launchPending->"正在启动…"
                     busy->"查看下载进度"
                     g==null||unsupported->"新建实例"
                     !l.install.jreReady->"修复运行环境"
@@ -59,7 +60,7 @@ internal fun Dashboard(l:LauncherState,wide:Boolean,play:(String?)->Unit,account
                         !ready->{l.startDownload();downloads()}
                         else->play(g.id)
                     }
-                },Modifier.fillMaxWidth().heightIn(min=68.dp),enabled=busy||!l.instanceBusy){
+                },Modifier.fillMaxWidth().heightIn(min=68.dp),enabled=!l.launchPending&&(busy||!l.instanceBusy)){
                     Icon(if(ready) Icons.Default.PlayArrow else Icons.Default.Add,null)
                     Text(action,fontSize=19.sp)
                 }

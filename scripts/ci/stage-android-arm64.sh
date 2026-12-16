@@ -30,7 +30,7 @@ install -m 0644 sdl-build/libSDL3.so "$jni/libSDL3.so"
 # Run source checks before fetching binary runtime archives. Packaging below still
 # requires every pinned dependency and the independent APK verifier.
 if [[ "${GITHUB_EVENT_NAME:-}" == push ]]; then
-  gradle --no-daemon --continue --stacktrace "-Porg.gradle.java.installations.paths=$JAVA_HOME,$ZCL_CI_JDK25" :app:testInput :app:compileDebugKotlin
+  gradle --no-daemon --continue --stacktrace "-Porg.gradle.java.installations.paths=$JAVA_HOME,$ZCL_CI_JDK25" :app:testInput :app:compileDebugKotlin :app:compileDebugAndroidTestKotlin
 fi
 
 # Stage checksum-pinned ARM64 runtime candidates

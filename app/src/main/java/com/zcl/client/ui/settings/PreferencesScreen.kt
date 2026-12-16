@@ -37,7 +37,7 @@ internal fun PreferencesScreen(l:LauncherState,wide:Boolean,g1:()->Unit){
     val icons=listOf(Icons.Default.Palette,Icons.Default.AccountCircle,Icons.Default.SportsEsports,Icons.Default.TouchApp,
         Icons.Default.Speed,Icons.Default.Storage,Icons.Default.Description,Icons.Default.Info)
     var selected by rememberSaveable {mutableIntStateOf(-1)}
-    val index=if(selected<0)0 else selected
+    val index=when(l.settingsRoute){SettingsRoute.Logs->6;SettingsRoute.About->7;else->selected.coerceAtLeast(0)}
     fun back(){
         when{
             l.settingsRoute!=null->l.closeSettingsRoute()
@@ -47,9 +47,9 @@ internal fun PreferencesScreen(l:LauncherState,wide:Boolean,g1:()->Unit){
         }
     }
     BackHandler { back() }
-    if(wide||selected<0)Text("设置",style=MaterialTheme.typography.headlineLarge)
+    if(wide||selected<0&&l.settingsRoute==null)Text("设置",style=MaterialTheme.typography.headlineLarge)
     Row(Modifier.fillMaxSize().padding(top=10.dp),horizontalArrangement=Arrangement.spacedBy(16.dp)){
-        if(wide||selected<0)ScrollPane(Modifier.weight(1f)){
+        if(wide||selected<0&&l.settingsRoute==null)ScrollPane(Modifier.weight(1f)){
             icons.forEachIndexed { n,icon->
                 ActionRow(names[n],icon=icon){
                     selected=n;l.closeSettingsRoute()
@@ -57,7 +57,7 @@ internal fun PreferencesScreen(l:LauncherState,wide:Boolean,g1:()->Unit){
                 }
             }
         }
-        if(wide||selected>=0) key(index,l.settingsRoute) {
+        if(wide||selected>=0||l.settingsRoute!=null) key(index,l.settingsRoute) {
             ScrollPane(Modifier.weight(if(wide)1.65f else 1f)){
                 Row(verticalAlignment=Alignment.CenterVertically){
                     if(!wide||index==8||l.settingsRoute==SettingsRoute.Logs)IconButton({

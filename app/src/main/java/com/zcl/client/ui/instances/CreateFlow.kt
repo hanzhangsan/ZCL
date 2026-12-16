@@ -34,14 +34,16 @@ internal val instanceIcons=listOf(Icons.Default.Forest,Icons.Default.Landscape,I
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun VersionList(query:String,onPick:(String)->Unit,cloud:()->Unit){
+internal fun VersionList(query:String,onPick:(String)->Unit,cloud:()->Unit){
     val list=rememberLazyListState()
+    var previous by rememberSaveable { mutableStateOf(query) }
+    LaunchedEffect(query){ if(query!=previous){previous=query;list.scrollToItem(0)} }
     val scope=rememberCoroutineScope()
     val matches=remember(query){ClientLoader.versions.filter { it.contains(query.trim(),true) }.sortedByDescending { it==query.trim() }}
     val groups=remember(matches,query){
         buildMap<String,List<String>> {
             if(query.isBlank()) put("推荐版本",matches.take(1))
-            val rest=if(query.isBlank()) matches.drop(1) else matches
+            val rest=matches
             putAll(rest.groupBy { it.split('.').take(2).joinToString(".")+" 系列" })
         }
     }
@@ -88,7 +90,7 @@ private fun VersionList(query:String,onPick:(String)->Unit,cloud:()->Unit){
                     index++
                 }
                 val visible=versions.take((limit-index).coerceAtLeast(0))
-                items(visible,key={it}){v->
+                items(visible,key={name+":"+it}){v->
                     ActionRow(v,if(v=="26.2")"实验性 · Vulkan 兼容性待验证" else "Minecraft Java",Icons.Default.Layers){onPick(v)}
                 }
                 index+=versions.size
@@ -128,7 +130,7 @@ internal fun CreateFlow(l:LauncherState,tablet:Boolean,dismiss:()->Unit,started:
                 }
                 if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
                 if(step==0){
-                    Text("Vulkan · 支持 26.2 及以上已适配版本")
+                    Text("Vulkan · 推荐 26.3，26.2 为实验性支持")
                     OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),label={Text("搜索版本号")},singleLine=true)
                     holder.SaveableStateProvider("versions"){ VersionList(query,{game=it;step=1},{step=4}) }
                 }else ScrollPane(Modifier.fillMaxWidth()){

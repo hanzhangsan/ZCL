@@ -38,7 +38,8 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
     private val installs = LauncherInstallCoordinator(app, files, operations)
     private var scan: Job? = null
     private var logJob: Job? = null
-    private var launchPending = false
+    var launchPending by mutableStateOf(false)
+        private set
     private val gameRunning get() = pendingGame != null
     private var pendingGame by mutableStateOf<Pair<File, String>?>(null)
     var modInstallRunning by mutableStateOf(false)
@@ -191,6 +192,8 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
     }
 
     /** Every primary-tab tap returns to that tab's root, even when it is current. */
+    fun dismissError(){ operationError="" }
+
     fun navigate(destination: Page) {
         instanceDetailId = null
         settingsRoute = null
@@ -415,7 +418,7 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
                 val snapshot = withContext(Dispatchers.IO) { accountStore.remove(id) }
                 accounts = snapshot.accounts
                 activeAccountId = snapshot.activeId
-                authStatus = if (snapshot.accounts.isEmpty()) "已移除账户，将以离线开发配置启动" else "已移除账户"
+                authStatus = if (snapshot.accounts.isEmpty()) "请先添加账户后再启动" else "已移除账户"
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 authStatus = error.message ?: error.toString()
@@ -512,7 +515,8 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
 
     suspend fun launchIntent(instanceId: String? = null): Intent? {
         if (launchPending || gameRunning || downloadRunning || modImportRunning || modInstallRunning || instanceBusy) return null
-        val instance = instances.firstOrNull { it.id == instanceId } ?: activeInstance ?: return null
+        if (activeAccount == null) return null
+        val instance = (if(instanceId==null) activeInstance else instances.firstOrNull { it.id==instanceId }) ?: return null
         if (!supported(instance.versionId)) return null
         launchPending = true
         return try {

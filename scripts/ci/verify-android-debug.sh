@@ -43,3 +43,6 @@ for so in "$native"/lib/arm64-v8a/*.so; do
     if (( alignment < 16384 )); then echo "Bad ELF alignment: $so ($alignment)" >&2; exit 1; fi
   done
 done
+
+# Log the APK digest separately from the upload-artifact ZIP digest.
+sha256sum "$apk"

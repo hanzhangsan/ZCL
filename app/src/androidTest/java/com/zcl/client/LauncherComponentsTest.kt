@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import org.junit.Rule
 import org.junit.Test
@@ -63,5 +64,23 @@ class LauncherComponentsTest {
         compose.onNodeWithText("选择 B").assertIsDisplayed()
         compose.onNodeWithText("实例 A").performClick()
         compose.onNodeWithText("选择 A").assertIsDisplayed()
+    }
+
+    @Test
+    fun networkImportAndExperimentalSelectionAreSeparate() {
+        var selected = ""
+        compose.setContent {
+            MaterialTheme { VersionList("", { selected = it }, { selected = "cloud" }) }
+        }
+        compose.onNodeWithText("网络导入").performClick()
+        compose.runOnIdle { org.junit.Assert.assertEquals("cloud", selected) }
+        compose.onNodeWithText("26.2").performScrollTo().performClick()
+        compose.runOnIdle { org.junit.Assert.assertEquals("26.2", selected) }
+    }
+
+    @Test
+    fun legacyVersionsAreExcluded() {
+        compose.setContent { MaterialTheme { VersionList("26.1", {}, {}) } }
+        compose.onNodeWithText("没有可用版本，最低支持 26.2").assertIsDisplayed()
     }
 }
