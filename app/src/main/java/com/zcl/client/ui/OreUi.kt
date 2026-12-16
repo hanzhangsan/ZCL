@@ -32,19 +32,19 @@ import androidx.compose.ui.unit.sp
  * are used; colors and proportions are our own interpretation.
  */
 object OreColors {
-    val Background = Color(0xFF1E1F22)
-    val Surface = Color(0xFF2B2C2F)
-    val SurfaceRaised = Color(0xFF3A3B3E)
-    val Border = Color(0xFF4A4B4E)
-    val Text = Color(0xFFF2F3F5)
-    val TextMuted = Color(0xFFA7A9AD)
-    val Green = Color(0xFF3C8527)
-    val GreenBright = Color(0xFF6CC349)
-    val Yellow = Color(0xFFF2C94C)
-    val Red = Color(0xFFF46D6D)
+    val Background: Color @Composable get() = androidx.compose.material3.MaterialTheme.colorScheme.background
+    val Surface: Color @Composable get() = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow
+    val SurfaceRaised: Color @Composable get() = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh
+    val Border: Color @Composable get() = androidx.compose.material3.MaterialTheme.colorScheme.outlineVariant
+    val Text: Color @Composable get() = androidx.compose.material3.MaterialTheme.colorScheme.onSurface
+    val TextMuted: Color @Composable get() = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
+    val Green: Color @Composable get() = androidx.compose.material3.MaterialTheme.colorScheme.primary
+    val GreenBright: Color @Composable get() = androidx.compose.material3.MaterialTheme.colorScheme.primary
+    val Yellow: Color @Composable get() = androidx.compose.material3.MaterialTheme.colorScheme.tertiary
+    val Red: Color @Composable get() = androidx.compose.material3.MaterialTheme.colorScheme.error
 }
 
-val OreShape = RoundedCornerShape(10.dp)
+val OreShape = RoundedCornerShape(24.dp)
 
 @Composable
 fun OreCard(
@@ -141,31 +141,11 @@ fun OreButton(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    val bg = when {
-        !enabled -> OreColors.SurfaceRaised.copy(alpha = 0.5f)
-        primary -> OreColors.Green
-        else -> OreColors.SurfaceRaised
-    }
-    val fg = when {
-        !enabled -> OreColors.TextMuted
-        primary -> Color.White
-        else -> OreColors.Text
-    }
-    Box(
-        modifier = modifier
-            .height(46.dp)
-            .background(bg, OreShape)
-            .border(
-                BorderStroke(1.dp, if (primary) OreColors.GreenBright.copy(alpha = 0.5f) else OreColors.Border),
-                OreShape
-            )
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 18.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(text = text, color = fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-        }
+    val colors = if (primary) androidx.compose.material3.ButtonDefaults.buttonColors()
+        else androidx.compose.material3.ButtonDefaults.filledTonalButtonColors()
+    androidx.compose.material3.Button(onClick=onClick, modifier=modifier, enabled=enabled, colors=colors,
+        contentPadding=androidx.compose.foundation.layout.PaddingValues(horizontal=12.dp, vertical=10.dp)) {
+        Text(text, fontSize=14.sp, fontWeight=FontWeight.SemiBold)
     }
 }
 

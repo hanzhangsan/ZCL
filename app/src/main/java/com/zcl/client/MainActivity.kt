@@ -4,6 +4,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import androidx.compose.ui.graphics.luminance
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
@@ -34,15 +35,9 @@ class MainActivity : ComponentActivity() {
         }
         updateSystemBars()
         setContent {
-            val colors = darkColorScheme(
-                background = OreColors.Background,
-                surface = OreColors.Surface,
-                primary = OreColors.Green,
-                onPrimary = Color.White,
-                onBackground = OreColors.Text,
-                onSurface = OreColors.Text,
-            )
-            MaterialTheme(colorScheme = colors) {
+            LauncherTheme {
+                val light = MaterialTheme.colorScheme.background.luminance() > 0.5f
+                androidx.compose.runtime.SideEffect { lightBars = light; updateSystemBars() }
                 LauncherApp(
                     launcher = launcher,
                     onLaunch = { instanceId ->
@@ -67,6 +62,7 @@ class MainActivity : ComponentActivity() {
      * launcher surface, so the status and navigation bars stay visible and the
      * Compose root consumes their insets.
      */
+    private var lightBars = false
     private fun updateSystemBars() {
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
@@ -75,8 +71,8 @@ class MainActivity : ComponentActivity() {
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         } else {
             controller.show(WindowInsetsCompat.Type.systemBars())
-            controller.isAppearanceLightStatusBars = false
-            controller.isAppearanceLightNavigationBars = false
+            controller.isAppearanceLightStatusBars = lightBars
+            controller.isAppearanceLightNavigationBars = lightBars
         }
     }
 
