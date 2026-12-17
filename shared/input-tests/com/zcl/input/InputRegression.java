@@ -11,6 +11,7 @@ public final class InputRegression {
     private record Event(MenuGesture.Action action, Point point) {}
 
     public static void main(String[] args) {
+        com.zcl.performance.ThermalRegression.main(args);
         geometry();
         hotbar();
         screenRevision();
