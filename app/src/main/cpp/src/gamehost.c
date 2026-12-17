@@ -660,6 +660,15 @@ Java_com_zcl_client_GameActivity_nativeRunJvmMain(
             LOGI("cwd=%s", workDir);
         }
     }
+    // Unified logging rotates at 2 MiB with three retained files. The marker
+    // is deliberately scoped to the game directory.
+    if (workDir) {
+        char marker[4096];
+        int length = snprintf(marker, sizeof(marker), "%s/zcl-gc-log", workDir);
+        if (length > 0 && (size_t) length < sizeof(marker) && access(marker, F_OK) == 0) {
+            opts[n++] = strdup("-Xlog:gc*:file=zcl-gc.log:time,uptime,level,tags:filecount=3,filesize=2M");
+        }
+    }
     opts[n++] = strdup("-Xrs");
     // The launcher writes the requested JVM heap (MB) to <gameDir>/zcl-xmx.
     // Keep a safe default and clamp malformed values.
@@ -1083,4 +1092,51 @@ Java_com_zcl_client_GameActivity_nativeDisableInputEvents(JNIEnv *env, jclass cl
         zcl_clear_exception(game);
     }
     zcl_detach(attached);
+}
+
+// Query only the embedded game VM. Android's JNIEnv belongs to a different VM.
+JNIEXPORT jlongArray JNICALL
+Java_com_zcl_client_GameActivity_nativePerformanceStats(JNIEnv *env, jclass cls) {
+    (void) cls;
+    jlong values[4] = {-1, -1, -1, -1};
+    int attached = 0;
+    JNIEnv *game = zcl_attach(&attached);
+    if (game) {
+        jclass runtime = (*game)->FindClass(game, "java/lang/Runtime");
+        if (runtime) {
+            jmethodID get = (*game)->GetStaticMethodID(game, runtime, "getRuntime", "()Ljava/lang/Runtime;");
+            jobject instance = get ? (*game)->CallStaticObjectMethod(game, runtime, get) : NULL;
+            if (instance && !(*game)->ExceptionCheck(game)) {
+                jmethodID total = (*game)->GetMethodID(game, runtime, "totalMemory", "()J");
+                jmethodID free_mem = total ? (*game)->GetMethodID(game, runtime, "freeMemory", "()J") : NULL;
+                jmethodID max = free_mem ? (*game)->GetMethodID(game, runtime, "maxMemory", "()J") : NULL;
+                if (max && !(*game)->ExceptionCheck(game)) {
+                    jlong allocated = (*game)->CallLongMethod(game, instance, total);
+                    if (!(*game)->ExceptionCheck(game)) {
+                        jlong available = (*game)->CallLongMethod(game, instance, free_mem);
+                        if (!(*game)->ExceptionCheck(game)) values[0] = allocated - available;
+                    }
+                    if (!(*game)->ExceptionCheck(game)) values[1] = (*game)->CallLongMethod(game, instance, max);
+                }
+                (*game)->DeleteLocalRef(game, instance);
+            }
+            (*game)->DeleteLocalRef(game, runtime);
+        }
+        zcl_clear_exception(game);
+        zcl_detach(attached);
+    }
+    void *graphics = dlopen("libzclvulkan.so", RTLD_NOW | RTLD_NOLOAD);
+    if (graphics) {
+        void (*stats)(int64_t *, int64_t *) = dlsym(graphics, "zcl_present_stats");
+        if (stats) {
+            int64_t interval = -1, duration = -1;
+            stats(&interval, &duration);
+            values[2] = interval;
+            values[3] = duration;
+        }
+        dlclose(graphics);
+    }
+    jlongArray result = (*env)->NewLongArray(env, 4);
+    if (result) (*env)->SetLongArrayRegion(env, result, 0, 4, values);
+    return result;
 }
