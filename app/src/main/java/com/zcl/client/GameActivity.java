@@ -57,6 +57,9 @@ public final class GameActivity extends SDLActivity {
     private String surfaceAttempt;
     private volatile boolean inputModeLogged;
 
+    private volatile boolean reportNativeAffinity;
+    private String lastAffinityReport;
+    private File affinityDirectory;
     private PerformanceController performance;
 
     @Override
