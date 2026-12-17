@@ -8,6 +8,23 @@
 #include <string.h>
 #include <vulkan/vulkan.h>
 
+
+#include <stdint.h>
+#include <time.h>
+// Monotonic CPU-side timings. These measure queue calls, not GPU execution.
+static atomic_llong last_present_start;
+static atomic_llong present_interval = -1;
+static atomic_llong present_duration = -1;
+static int64_t monotonic_ns(void) {
+    struct timespec t;
+    if (clock_gettime(CLOCK_MONOTONIC, &t) != 0) return -1;
+    return (int64_t)t.tv_sec * 1000000000LL + t.tv_nsec;
+}
+__attribute__((visibility("default"))) void zcl_present_stats(int64_t *interval, int64_t *duration) {
+    *interval = atomic_load(&present_interval);
+    *duration = atomic_load(&present_duration);
+}
+
 // Keep SDL and LWJGL on the same vkGetInstanceProcAddr entry point. The system
 // libvulkan still owns all handles, queues, and window surfaces.
 static pthread_once_t loader_once = PTHREAD_ONCE_INIT;
@@ -163,7 +180,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL get_surface_compat(
 static VKAPI_ATTR VkResult VKAPI_CALL create_swapchain_compat(
         VkDevice device, const VkSwapchainCreateInfoKHR *info,
         const VkAllocationCallbacks *allocator, VkSwapchainKHR *swapchain) {
-    if (info->surface != checked_surface
+    if (!surface_compat_enabled() || info->surface != checked_surface
             || !(checked_transforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR)
             || info->preTransform == VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) {
         VkResult result = system_create_swapchain(device, info, allocator, swapchain);
@@ -183,7 +200,13 @@ static VKAPI_ATTR VkResult VKAPI_CALL create_swapchain_compat(
 }
 
 static VKAPI_ATTR VkResult VKAPI_CALL present_compat(VkQueue queue, const VkPresentInfoKHR *info) {
+    int64_t start = monotonic_ns();
+    int64_t previous = atomic_exchange(&last_present_start, start);
     VkResult result = system_queue_present(queue, info);
+    int64_t end = monotonic_ns();
+    if (start >= 0 && previous > 0 && start >= previous)
+        atomic_store(&present_interval, start - previous);
+    if (start >= 0 && end >= start) atomic_store(&present_duration, end - start);
     // Android reports SUBOPTIMAL for a transform mismatch at presentation.
     // That's intentional here. Do not suppress OUT_OF_DATE or any real error.
     if (result == VK_SUBOPTIMAL_KHR && info->swapchainCount == 1
@@ -202,8 +225,8 @@ static int surface_compat_enabled(void) {
 }
 
 static PFN_vkVoidFunction surface_device_override(const char *name, PFN_vkVoidFunction driver) {
-    if (driver && surface_compat_enabled()) {
-        if (!strcmp(name, "vkCreateSwapchainKHR")) return (PFN_vkVoidFunction) create_swapchain_compat;
+    if (driver && system_queue_present && system_create_swapchain) {
+        if (surface_compat_enabled() && !strcmp(name, "vkCreateSwapchainKHR")) return (PFN_vkVoidFunction) create_swapchain_compat;
         if (!strcmp(name, "vkQueuePresentKHR")) return (PFN_vkVoidFunction) present_compat;
     }
     return driver;
