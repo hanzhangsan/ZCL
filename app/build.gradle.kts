@@ -41,7 +41,7 @@ val compileInputAgent by tasks.registering(JavaCompile::class) {
 }
 
 val compileGameBridge by tasks.registering(JavaCompile::class) {
-    source(rootProject.fileTree("bridge/src"), rootProject.fileTree(inputSources))
+    source(rootProject.fileTree("bridge/src"), rootProject.fileTree(inputSources), rootProject.fileTree("shared/performance"))
     classpath = files(compileInputHooks.flatMap { it.destinationDirectory })
     destinationDirectory.set(layout.buildDirectory.dir("gameBridge/classes"))
     options.release.set(17)
@@ -199,6 +199,7 @@ android {
         getByName("main") {
             java.srcDir("$rootDir/sdl-backend/java")
             java.srcDir(inputSources)
+            java.srcDir("$rootDir/shared/performance")
         }
     }
 
