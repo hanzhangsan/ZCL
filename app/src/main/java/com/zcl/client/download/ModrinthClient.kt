@@ -105,6 +105,11 @@ internal object ModrinthClient {
         return count
     }
 
+    suspend fun compatibleName(slug: String, game: String, loader: String): String? = withContext(Dispatchers.IO) {
+        require(slug in setOf("lithium", "ferrite-core", "modernfix"))
+        pickVersion(slug, game, loader)?.takeIf { v -> v.files.any { it.sha1 != null && it.filename.endsWith(".jar") } }?.name
+    }
+
     private fun pickVersion(projectId: String, gameVersion: String, loader: String): Version? {
         val root = JSONArray(fetch("$API/project/$projectId/version"))
         val candidates = buildList {
