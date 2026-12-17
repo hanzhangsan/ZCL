@@ -177,6 +177,8 @@ static VKAPI_ATTR VkResult VKAPI_CALL get_surface_compat(
     return result;
 }
 
+static int surface_compat_enabled(void);
+
 static VKAPI_ATTR VkResult VKAPI_CALL create_swapchain_compat(
         VkDevice device, const VkSwapchainCreateInfoKHR *info,
         const VkAllocationCallbacks *allocator, VkSwapchainKHR *swapchain) {
