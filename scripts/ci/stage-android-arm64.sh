@@ -11,8 +11,22 @@ ndk="$ANDROID_HOME/ndk/29.0.14206865"
 mkdir -p "$work" "$jni"
 (
 cd "$work"
-curl -fSL --retry 3 -o freetype.tar.xz https://download.savannah.gnu.org/releases/freetype/freetype-2.15.0.tar.xz
-echo '93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5  freetype.tar.xz' | sha256sum -c -
+ft_verified=false
+for url in \
+  https://download.savannah.gnu.org/releases/freetype/freetype-2.15.0.tar.xz \
+  https://download-mirror.savannah.gnu.org/releases/freetype/freetype-2.15.0.tar.xz \
+  https://downloads.sourceforge.net/project/freetype/freetype2/2.15.0/freetype-2.15.0.tar.xz \
+  https://distfiles.macports.org/freetype/freetype-2.15.0.tar.xz; do
+  if curl --proto '=https' --proto-redir '=https' --connect-timeout 12 --max-time 90 -fSL -o freetype.tar.xz "$url" &&
+     echo '93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5  freetype.tar.xz' | sha256sum -c -; then
+    ft_verified=true
+    break
+  fi
+done
+if [[ "$ft_verified" != true ]]; then
+  echo 'No mirror returned the pinned FreeType archive' >&2
+  exit 1
+fi
 mkdir freetype
 tar -xf freetype.tar.xz --strip-components=1 -C freetype
 git clone --filter=blob:none --depth 1 --branch release-3.4.20 https://github.com/libsdl-org/SDL.git sdl
