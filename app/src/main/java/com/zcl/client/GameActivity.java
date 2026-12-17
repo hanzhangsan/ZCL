@@ -89,6 +89,7 @@ public final class GameActivity extends SDLActivity {
 
     @Override
     protected void onDestroy() {
+        if (performance != null) performance.finish();
         stopSurfaceTimeout();
         surfaceHandler.removeCallbacks(frameProbe);
         super.onDestroy();

@@ -31,7 +31,7 @@ public final class ThermalPolicy {
         if (base == 0) return 0;
         return switch (level) {
             case 1 -> Math.min(base, 60);
-            case 2 -> Math.min(base, 45);
+            case 2 -> Math.min(base, 60);
             case 3 -> Math.min(base, 30);
             default -> base;
         };
