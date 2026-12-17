@@ -13,8 +13,9 @@ internal class GameLaunchCoordinator(
     private val operations: LauncherOperations,
 ) {
     suspend fun snapshotSettings(): LaunchSettings = operations.settings {
+        val profile = PerformanceProfile.read(app, settings.getInt("xmx_mb", 3072))
         LaunchSettings(
-            settings.getInt("xmx_mb", 3072).coerceIn(1024, 8192),
+            profile.heapMb,
             settings.getInt("render_height", 0),
             settings.getBoolean("event_input", false),
             settings.getLong("event_input_attempt", 0L),
@@ -22,6 +23,7 @@ internal class GameLaunchCoordinator(
             settings.getBoolean("performance_capture", false),
             settings.getBoolean("surface_view_experiment", false),
             settings.getLong("surface_view_attempt", 0L),
+            profile,
         )
     }
 
@@ -50,6 +52,9 @@ internal class GameLaunchCoordinator(
             putExtra("surfaceViewExperiment", launchSettings.surfaceView)
             putExtra("surfaceViewAttempt", launchSettings.surfaceAttempt)
             putExtra("renderHeight", launchSettings.renderHeight)
+            putExtra("zclProfile", launchSettings.profile.name)
+            putExtra("zclMonitor", launchSettings.profile.monitor)
+            putExtra("zclTargetFps", launchSettings.profile.targetFps)
             account?.let {
                 putExtra("accessToken", it.accessToken)
                 putExtra("uuid", it.uuid)
@@ -69,4 +74,5 @@ internal data class LaunchSettings(
     val capture: Boolean,
     val surfaceView: Boolean,
     val surfaceAttempt: Long,
+    val profile: PerformanceProfile,
 )
