@@ -11,6 +11,7 @@ internal data class PerformanceProfile(
     val gcLog: Boolean,
     val targetFps: Int,
     val heapMb: Int,
+    val heightLimit: Int,
     val renderDistance: Int,
     val simulationDistance: Int,
 ) {
@@ -48,7 +49,7 @@ internal data class PerformanceProfile(
             val distances = when (name) {
                 "fast" -> 8 to 6
                 "save" -> 6 to 5
-                "balanced" -> 12 to 8
+                "balanced" -> listOf(12 to 8, 10 to 7, 8 to 6, 6 to 5)[thermal]
                 else -> 0 to 0
             }
             val heap = if (auto) {
@@ -59,16 +60,24 @@ internal data class PerformanceProfile(
                 val availableMb = info.availMem / (1024 * 1024)
                 val tier = when {
                     totalMb < 5500 -> 1536
-                    totalMb < 7500 -> 2048
-                    totalMb < 11000 -> 3072
-                    totalMb < 15000 -> 4096
-                    else -> 6144
+                    totalMb < 6800 -> 2048
+                    totalMb < 10000 -> 3072
+                    totalMb < 13500 -> 5120
+                    totalMb < 20000 -> 6144
+                    else -> 8192
                 }
-                val budget = minOf(tier.toLong(), (availableMb - 1024).coerceAtLeast(0) * 65 / 100)
+                val reserve = maxOf(1024L, info.threshold / 1048576 + 512)
+                val budget = minOf(tier.toLong(), (availableMb - reserve).coerceAtLeast(0) * 65 / 100)
                 (budget.toInt() / 256 * 256).coerceIn(1024, 8192)
             } else manualHeap.coerceIn(1024, 8192)
+            val height = when (name) {
+                "balanced" -> intArrayOf(1080, 900, 720, 720)[thermal]
+                "fast" -> if (thermal >= 2) 720 else 900
+                "save" -> 720
+                else -> 0
+            }
             return PerformanceProfile(name, prefs.getBoolean("monitor", false), auto,
-                prefs.getBoolean("gcLog", false), fps, heap, distances.first, distances.second)
+                prefs.getBoolean("gcLog", false), fps, heap, height, distances.first, distances.second)
         }
     }
 }

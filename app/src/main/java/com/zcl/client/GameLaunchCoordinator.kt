@@ -16,7 +16,13 @@ internal class GameLaunchCoordinator(
         val profile = PerformanceProfile.read(app, settings.getInt("xmx_mb", 3072))
         LaunchSettings(
             profile.heapMb,
-            settings.getInt("render_height", 0),
+            settings.getInt("render_height", 0).let { selected ->
+                when {
+                    profile.heightLimit == 0 -> selected
+                    selected == 0 -> profile.heightLimit
+                    else -> minOf(selected, profile.heightLimit)
+                }
+            },
             settings.getBoolean("event_input", false),
             settings.getLong("event_input_attempt", 0L),
             settings.getBoolean("core_experiment", false),
