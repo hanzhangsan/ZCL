@@ -39,6 +39,7 @@ internal object GameOptions {
     @Synchronized
     fun prepareLaunch(directory: File, clientJar: File): Map<String, String> =
         withLock(directory) {
+            restoreLocked(directory)
             val options = File(directory, "options.txt")
             val pending = File(directory, PENDING_FILE)
             val merged = readPairs(options)
@@ -58,10 +59,75 @@ internal object GameOptions {
             merged["onboardAccessibility"] = "false"
             merged["tutorialStep"] = "none"
             merged["skipMultiplayerWarning"] = "true"
+            applyPerformance(directory, merged)
             replace(options, merged)
             Files.deleteIfExists(pending.toPath())
             merged
         }
+
+    private const val PERFORMANCE_JOURNAL = "zcl-perf-options.json"
+
+    private fun applyPerformance(directory: File, values: MutableMap<String, String>) {
+        val parts = runCatching {
+            File(directory, "zcl-perf-profile").readText().trim().split(Regex("\\s+"))
+        }.getOrNull() ?: return
+        val fps = parts.getOrNull(1)?.toIntOrNull()?.takeIf { it in 10..260 } ?: return
+        val limits = when (parts.firstOrNull()) {
+            "balanced" -> 12 to 8
+            "fast" -> 8 to 6
+            "save" -> 6 to 5
+            else -> return
+        }
+        val changes = mapOf(
+            "maxFps" to fps.toString(),
+            "renderDistance" to limits.first.toString(),
+            "simulationDistance" to limits.second.toString(),
+        )
+        val journal = JSONObject()
+        for ((key, value) in changes) {
+            if (values[key] == value) continue
+            journal.put(key, JSONObject().put("before", values[key] ?: JSONObject.NULL).put("applied", value))
+        }
+        if (journal.length() == 0) return
+        // Persist recovery data before changing options. A failed launch can recover on the next launch.
+        val file = File(directory, PERFORMANCE_JOURNAL)
+        val temporary = Files.createTempFile(directory.toPath(), "zcl-perf-", ".tmp")
+        try {
+            temporary.toFile().writeText(journal.toString())
+            try {
+                Files.move(temporary, file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(temporary, file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        } finally {
+            Files.deleteIfExists(temporary)
+        }
+        values.putAll(changes)
+    }
+
+    @JvmStatic
+    @Synchronized
+    fun restorePerformance(directory: File) {
+        withLock(directory) { restoreLocked(directory) }
+    }
+
+    private fun restoreLocked(directory: File) {
+        val journalFile = File(directory, PERFORMANCE_JOURNAL)
+        if (!journalFile.isFile) return
+        val journal = JSONObject(journalFile.readText())
+        val options = File(directory, "options.txt")
+        val values = readPairs(options)
+        // Preserve any settings the player changed during the session.
+        val keys = journal.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val entry = journal.getJSONObject(key)
+            if (values[key] != entry.getString("applied")) continue
+            if (entry.isNull("before")) values.remove(key) else values[key] = entry.getString("before")
+        }
+        if (options.isFile) replace(options, values)
+        Files.deleteIfExists(journalFile.toPath())
+    }
 
     fun presetName(value: String?): String = value?.removeSurrounding("\"") ?: "fancy"
 
