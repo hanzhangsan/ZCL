@@ -78,10 +78,12 @@ internal object GameOptions {
             "save" -> 6 to 5
             else -> return
         }
+        val render = parts.getOrNull(2)?.toIntOrNull()?.takeIf { it in 2..32 } ?: limits.first
+        val simulation = parts.getOrNull(3)?.toIntOrNull()?.takeIf { it in 5..32 } ?: limits.second
         val changes = mapOf(
             "maxFps" to fps.toString(),
-            "renderDistance" to limits.first.toString(),
-            "simulationDistance" to limits.second.toString(),
+            "renderDistance" to render.toString(),
+            "simulationDistance" to simulation.toString(),
         )
         val journal = JSONObject()
         for ((key, value) in changes) {
