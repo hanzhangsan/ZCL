@@ -57,22 +57,14 @@ public final class GameActivity extends SDLActivity {
     private String surfaceAttempt;
     private volatile boolean inputModeLogged;
 
-    private android.os.PowerManager powerManager;
-    private volatile boolean reportNativeAffinity;
-    private String lastAffinityReport;
-    private File affinityDirectory;
-    private final android.os.PowerManager.OnThermalStatusChangedListener thermalListener = status -> {
-        if (status >= android.os.PowerManager.THERMAL_STATUS_SEVERE) {
-            nativeThermalFallback();
-            if (touchControls != null) touchControls.reportAffinity();
-        }
-    };
+    private PerformanceController performance;
 
     @Override
     protected void onResume() {
         super.onResume();
         nativeProbeForeground(true);
         foreground = true;
+        if (performance != null) performance.start();
         captureRevision.incrementAndGet();
         armSurfaceTimeout();
         scheduleFrameProbe();
@@ -86,6 +78,7 @@ public final class GameActivity extends SDLActivity {
     @Override
     protected void onPause() {
         foreground = false;
+        if (performance != null) performance.stop();
         captureRevision.incrementAndGet();
         surfaceHandler.removeCallbacks(frameProbe);
         stopSurfaceTimeout();
@@ -98,8 +91,11 @@ public final class GameActivity extends SDLActivity {
     protected void onDestroy() {
         stopSurfaceTimeout();
         surfaceHandler.removeCallbacks(frameProbe);
-        if (powerManager != null) powerManager.removeThermalStatusListener(thermalListener);
         super.onDestroy();
+    }
+
+    void reportThermalAffinity() {
+        if (touchControls != null) touchControls.reportAffinity();
     }
 
     private void configureAffinity(File gameDir) {
@@ -213,7 +209,8 @@ public final class GameActivity extends SDLActivity {
                                        boolean performanceCapture);
     static native int nativeInputRole(int role);
     private static native int nativeConfigureAffinity(boolean supported);
-    private static native void nativeThermalFallback();
+    static native void nativeThermalFallback();
+    static native long[] nativePerformanceStats();
     private static native void nativeProbeForeground(boolean foreground);
 
 
@@ -777,6 +774,7 @@ public final class GameActivity extends SDLActivity {
                 if (gameView == null || !GameSurfacePolicy.ready(holder.getSurface().isValid(), landscape,
                         getWidth(), getHeight(), bufferWidth, bufferHeight, expectedWidth, expectedHeight)) return;
                 if (forwarded && bufferWidth == gameSurfaceWidth && bufferHeight == gameSurfaceHeight) return;
+                if (performance != null) performance.setSurface(holder.getSurface());
                 if (!forwarded) super.surfaceCreated(holder);
                 forwarded = true;
                 changeGameBuffer(bufferWidth, bufferHeight);
@@ -790,6 +788,7 @@ public final class GameActivity extends SDLActivity {
                     return;
                 }
                 if (!useSurfaceView || !forwarded) return;
+                if (performance != null) performance.setSurface(null);
                 forwarded = false;
                 bufferWidth = 0;
                 bufferHeight = 0;
@@ -824,13 +823,7 @@ public final class GameActivity extends SDLActivity {
         }
         chooseSurfacePath();
         super.onCreate(savedInstanceState);
-        if (getIntent().getBooleanExtra("coreExperiment", false)) {
-            powerManager = getSystemService(android.os.PowerManager.class);
-            if (powerManager != null) {
-                thermalListener.onThermalStatusChanged(powerManager.getCurrentThermalStatus());
-                powerManager.addThermalStatusListener(thermalListener);
-            }
-        }
+        performance = new PerformanceController(this, getIntent());
         travelersBackpack = getIntent().getBooleanExtra("travelersBackpack", false);
 
         // Immersive edge-to-edge: hide the status/navigation bars and the
@@ -883,6 +876,19 @@ public final class GameActivity extends SDLActivity {
             mLayout.addView(controls, controlsParams);
             mLayout.addView(fps, new RelativeLayout.LayoutParams(150, 54));
             fps.bringToFront();
+            if (getIntent().getBooleanExtra("zclMonitor", false)) {
+                TextView monitor = new TextView(this);
+                monitor.setTextColor(0xffaaff99);
+                monitor.setBackgroundColor(0x99000000);
+                monitor.setTextSize(12);
+                monitor.setClickable(false);
+                RelativeLayout.LayoutParams mp = new RelativeLayout.LayoutParams(
+                        RelativeLayout.LayoutParams.WRAP_CONTENT, RelativeLayout.LayoutParams.WRAP_CONTENT);
+                mp.addRule(RelativeLayout.ALIGN_PARENT_TOP);
+                mp.addRule(RelativeLayout.ALIGN_PARENT_END);
+                mLayout.addView(monitor, mp);
+                performance.setHud(monitor);
+            }
         }
     }
 
