@@ -531,6 +531,7 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
                 val account = prepareLaunchAccount(activeAccount)
                 val sessionId = java.util.UUID.randomUUID().toString()
                 val snapshot = operations.catalog {
+                    launchSettings.profile.stage(instance.rootDir)
                     GameLaunchSession(instance.rootDir, sessionId).prepare()
                     instance.xmxFile.writeText(launchSettings.memory.toString())
                     instanceStore.markPlayed(instance.id)
@@ -569,6 +570,7 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
         viewModelScope.launch {
             val message = withContext(Dispatchers.IO) {
                 try {
+                    GameOptions.restorePerformance(root)
                     val session = GameLaunchSession(root, id)
                     if (startError != null) session.record("android-start", "无法打开游戏进程")
                     val state = session.read()
