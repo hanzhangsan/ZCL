@@ -18,7 +18,6 @@ internal data class PerformanceProfile(
         directory.mkdirs()
         File(directory, "zcl-perf-profile").writeText("$name $targetFps")
         marker(directory, "zcl-gc-log", gcLog)
-        marker(directory, "zcl-g1", g1)
     }
 
     companion object {
