@@ -98,11 +98,11 @@ final class TouchArchive {
         Bitmap bitmap = Bitmap.createBitmap(640, 360, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
         canvas.drawColor(0xff242a31);
-        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        paint.setColor(0xff8dbfe8);
+        var painter = new TouchButtonPainter();
+        var bounds = new com.zcl.input.InputCoordinates.Viewport(0, 0, 640, 360);
+        var icons = TouchButtonPainter.images(buttons);
         for (TouchLayout.Button button : buttons) {
-            float radius = Math.max(3, button.size() * 180);
-            canvas.drawCircle(button.x() * 640, button.y() * 360, radius, paint);
+            painter.draw(canvas, TouchLayout.project(button, bounds), false, false, java.util.Map.of(), icons);
         }
         try { return png(bitmap); } finally { bitmap.recycle(); }
     }

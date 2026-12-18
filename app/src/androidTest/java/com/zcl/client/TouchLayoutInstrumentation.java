@@ -34,11 +34,50 @@ public final class TouchLayoutInstrumentation extends Instrumentation {
         try {
             verify();
             verifyLaunchSession();
+            verifyV2();
             result.putString("stream", "Touch layout storage, image, and game launch persistence regressions passed\n");
             finish(Activity.RESULT_OK, result);
         } catch (Exception | AssertionError error) {
             result.putString("stream", android.util.Log.getStackTraceString(error));
             finish(Activity.RESULT_CANCELED, result);
+        }
+    }
+
+    private void verifyV2() throws Exception {
+        File dir = Files.createTempDirectory(getTargetContext().getCacheDir().toPath(), "touch-v2-").toFile();
+        try {
+            Button button = new Button("legacy", new Binding(BindingType.KEY, KeyEvent.KEYCODE_F), verifyImage(), .4f, .3f, .09f);
+            TouchLayoutStore.save(dir, List.of(button));
+            File file = new File(dir, InstanceStoreKt.TOUCH_LAYOUT_FILE);
+            org.json.JSONObject old = new org.json.JSONObject(new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8));
+            old.put("version", 1);
+            old.getJSONArray("buttons").getJSONObject(0).remove("extra");
+            byte[] original = old.toString().getBytes(StandardCharsets.UTF_8);
+            Files.write(file.toPath(), original);
+            check(TouchLayoutStore.read(dir).equals(TouchLayoutStore.defaults()), "switch to classic after upgrade");
+            check(java.util.Arrays.equals(original, Files.readAllBytes(new File(dir, file.getName() + ".v1.bak").toPath())), "exact V1 backup");
+            check(TouchLayoutStore.restoreV1(dir) && TouchLayoutStore.read(dir).equals(List.of(button)), "V1 image restore");
+            for (var preset : TouchLayoutStore.presets()) {
+                var buttons = new java.util.ArrayList<>(preset.buttons());
+                buttons.add(button);
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                TouchLayoutStore.exportLayout(out, buttons);
+                check(TouchLayoutStore.importLayout(new java.io.ByteArrayInputStream(out.toByteArray())).equals(buttons),
+                        "archive round trip " + preset.name());
+            }
+            ByteArrayOutputStream bad = new ByteArrayOutputStream();
+            try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(bad)) {
+                zip.putNextEntry(new java.util.zip.ZipEntry("../layout.json"));
+                zip.write(original);
+            }
+            try {
+                TouchLayoutStore.importLayout(new java.io.ByteArrayInputStream(bad.toByteArray()));
+                throw new AssertionError("unsafe archive accepted");
+            } catch (IOException expected) { /* rejected */ }
+        } finally {
+            File[] entries = dir.listFiles();
+            if (entries != null) for (File f : entries) Files.deleteIfExists(f.toPath());
+            Files.deleteIfExists(dir.toPath());
         }
     }
 
@@ -129,7 +168,7 @@ public final class TouchLayoutInstrumentation extends Instrumentation {
                                 @Override public void resize(String id, float size) {
                                     throw new AssertionError("drag unexpectedly resized");
                                 }
-                            });
+                            }, java.util.Set.of(), false, false);
                     float downX = width * .65f;
                     float downY = height * .25f;
                     float destX = width * .305f;

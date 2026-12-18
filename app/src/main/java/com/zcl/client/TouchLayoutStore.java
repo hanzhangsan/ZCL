@@ -312,7 +312,12 @@ public final class TouchLayoutStore {
 
     public static synchronized void remove(File directory) throws IOException {
         File current = layoutFile(directory).getBaseFile();
-        if (current.isFile() && version(bytes(current)) == 1) backupV1(directory);
+        if (current.isFile()) {
+            byte[] data = bytes(current);
+            int v;
+            try { v = version(data); } catch (IOException malformed) { v = -1; }
+            if (v == 1) backupV1(directory);
+        }
         AtomicFile file = layoutFile(directory);
         file.delete();
         if (file.getBaseFile().exists() || new File(directory, FILENAME + ".bak").exists()) {

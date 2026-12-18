@@ -14,7 +14,7 @@ import java.util.Arrays;
 final class TouchAssist implements SensorEventListener, View.OnAttachStateChangeListener {
     interface Motion { void send(float dx, float dy); }
     final float cameraStart, deadZone, sprint;
-    final boolean drop;
+    final boolean drop, holdRight, inventoryTools;
     private final GameControlsView view;
     private final Motion output;
     private final SensorManager sensors;
@@ -37,6 +37,8 @@ final class TouchAssist implements SensorEventListener, View.OnAttachStateChange
         deadZone = b.getFloat("dead", .18f);
         sprint = b.getFloat("sprint", .88f);
         drop = b.getBoolean("drop");
+        inventoryTools = b.getBoolean("inventoryTools", true);
+        holdRight = b.getBoolean("holdRight");
         sx = b.getFloat("sx", 1f);
         sy = b.getFloat("sy", 1f) * (b.getBoolean("invert") ? -1 : 1);
         smooth = b.getBoolean("smooth");

@@ -460,6 +460,7 @@ public final class GameInputBridge {
         final long started = System.nanoTime();
         int visibleCount;
         boolean uses;
+        boolean holdRight;
         boolean cancelled;
 
         PendingTouch(JeiTouchAdapter.Hit ingredient, InventoryTouchSplit.Target target, InputCoordinates.Point origin) {
@@ -532,7 +533,7 @@ public final class GameInputBridge {
                 splitCommit = null;
             }
             PendingTouch pending = pendingTouch;
-            if (pending != null && pending.target != null && !pending.cancelled) {
+            if (pending != null && pending.target != null && !pending.holdRight && !pending.cancelled) {
                 int count = com.zcl.input.StackSplit.preview(pending.target.levels(), now - pending.started);
                 if (pending.visibleCount != count) {
                     if (inventorySplit.matches(pending.target, pending.target.size(), 0)) {
@@ -594,6 +595,7 @@ public final class GameInputBridge {
             catch (ReflectiveOperationException | RuntimeException error) { log("input cancellation failed: " + error); }
         }
     }
+    private static int menuPressMode;
     private static Object pressedScreen;
     private static InputCoordinates.Window pressedWindow;
     private static InputCoordinates.Point previousPoint;
@@ -665,8 +667,11 @@ public final class GameInputBridge {
         InputCoordinates.Point point = new InputCoordinates.Point(x, y);
         InputCoordinates.Point guiPoint = dimensions.gui(point);
         JeiTouchAdapter jei = (isInventoryOpen() || jeiRecipesOpen) ? jei(loader) : null;
-        if (action == 0 || action == InputCoordinates.MENU_DOWN_USES) {
+        if (action == 0 || action == InputCoordinates.MENU_DOWN_USES
+                || action == InputCoordinates.MENU_DOWN_RIGHT || action == InputCoordinates.MENU_DOWN_SHIFT
+                || action == InputCoordinates.MENU_DOWN_HOLD_RIGHT) {
             if (pressedScreen != null || pendingTouch != null || splitCommit != null) return false;
+            menuPressMode = action;
             JeiTouchAdapter.Hit ingredient = jei == null ? null : jei.ingredientAt(screen, guiPoint);
             if (ingredient != null) {
                 pendingTouch = new PendingTouch(ingredient, null, point);
@@ -677,10 +682,12 @@ public final class GameInputBridge {
             if (!baseHit) {
                 // Never forward a broad overlay hit through vanilla with a carried stack.
                 if (jei == null || !jei.overlayHit(guiPoint) || !carriedEmpty(screen)) return false;
-            } else if (InventoryTouchSplit.isVanillaContainer(screen) && !recipeBookHit(screen, guiPoint)) {
+            } else if (action != InputCoordinates.MENU_DOWN_RIGHT && action != InputCoordinates.MENU_DOWN_SHIFT
+                    && InventoryTouchSplit.isVanillaContainer(screen) && !recipeBookHit(screen, guiPoint)) {
                 InventoryTouchSplit.Target target = splitTarget(instance, screen, guiPoint);
                 if (target != null) {
                     pendingTouch = new PendingTouch(null, target, point);
+                    pendingTouch.holdRight = action == InputCoordinates.MENU_DOWN_HOLD_RIGHT;
                     return true;
                 }
             }
@@ -731,7 +738,10 @@ public final class GameInputBridge {
                     }
                     return true;
                 }
-                if (System.nanoTime() - pending.started >= com.zcl.input.StackSplit.START_NANOS) return true;
+                if (System.nanoTime() - pending.started >= com.zcl.input.StackSplit.START_NANOS) {
+                    if (!pending.holdRight) return true;
+                    menuPressMode = InputCoordinates.MENU_DOWN_RIGHT;
+                }
                 startScreenPress(instance, window, screen, dimensions, pending.origin);
             }
         }
@@ -854,17 +864,20 @@ public final class GameInputBridge {
         InputCoordinates.Point logical = dimensions.logical(point);
         InputCoordinates.Point gui = dimensions.gui(point);
         mouseAccess.move.invoke(mouse, handle, logical.x(), logical.y(), 0d, 0d);
+        Object menuButton = menuPressMode == InputCoordinates.MENU_DOWN_RIGHT ? mouseAccess.buttonInfo.newInstance(3, 0)
+                : menuPressMode == InputCoordinates.MENU_DOWN_SHIFT ? mouseAccess.buttonInfo.newInstance(1, 1)
+                : mouseAccess.menuButton;
         if (action == 3) {
             screenMoved(screenAccess, screen, gui);
         } else if (action == 0 || action == 2) {
-            mouseAccess.button.invoke(mouse, handle, mouseAccess.menuButton, action == 0 ? 1 : 0);
+            mouseAccess.button.invoke(mouse, handle, menuButton, action == 0 ? 1 : 0);
             if (action == 0 && mouseAccess.activeButton != null) {
                 // Own dragging explicitly so a carried stack cannot start quick-crafting.
                 mouseAccess.activeButton.set(mouse, null);
             }
         } else if (carriedEmpty(screen)) {
             InputCoordinates.Point previous = dimensions.gui(previousPoint);
-            Object event = mouseAccess.clickEvent.newInstance(gui.x(), gui.y(), mouseAccess.menuButton);
+            Object event = mouseAccess.clickEvent.newInstance(gui.x(), gui.y(), menuButton);
             screenMoved(screenAccess, screen, gui);
             screenAccess.dragged.invoke(screen, event, gui.x() - previous.x(), gui.y() - previous.y());
         }

@@ -6,6 +6,9 @@ public final class InputCoordinates {
 
     /** Touch DOWN carrying the local JEI Uses selection (ordinary DOWN is Recipes). */
     public static final int MENU_DOWN_USES = 6;
+    public static final int MENU_DOWN_RIGHT = 7;
+    public static final int MENU_DOWN_SHIFT = 8;
+    public static final int MENU_DOWN_HOLD_RIGHT = 9;
     public static final int MENU_ACTION_MASK = 0xff;
     public static final int MENU_PREVIEW_SHIFT = 8;
 

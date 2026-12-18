@@ -100,6 +100,10 @@ internal fun TouchOptions(diagnostics: Boolean = false) {
     slider("dead", "摇杆死区", .18f, .05f.. .45f)
     slider("sprint", "前推自动疾跑阈值", .88f, .55f..1f)
     toggle("drop", "长按快捷栏丢弃物品")
+    Text("背包操作", style = MaterialTheme.typography.titleMedium)
+    toggle("inventoryTools", "显示左键、右键与 Shift 切换按钮", true)
+    toggle("holdRight", "可分堆物品长按改用右键")
+    Text("关闭时沿用长按分堆。物品浏览器保留原有配方与用途手势。", style = MaterialTheme.typography.bodySmall)
     Text("陀螺仪", style = MaterialTheme.typography.titleMedium)
     if (sensor == null) Text("设备没有可用的陀螺仪。")
     else {

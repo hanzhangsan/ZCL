@@ -163,7 +163,17 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
         thermal?.addThermalStatusListener(thermalListener)
         viewModelScope.launch {
             try {
-                publishInstances(withContext(Dispatchers.IO) { instanceStore.load() })
+                publishInstances(withContext(Dispatchers.IO) {
+                    val snapshot = instanceStore.load()
+                    val prefs = app.getSharedPreferences("touch-v2", 0)
+                    if (!prefs.getBoolean("catalogUpgraded", false)) {
+                        TouchLayoutStore.read(app.filesDir)
+                        snapshot.instances.forEach { TouchLayoutStore.read(it.rootDir) }
+                        // read() will retry on access if a backup was unavailable.
+                        prefs.edit().putBoolean("catalogUpgraded", true).apply()
+                    }
+                    snapshot
+                })
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 operationError = "读取实例失败：${error.message}"

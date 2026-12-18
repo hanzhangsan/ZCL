@@ -129,9 +129,32 @@ public final class GameControlsView extends View {
     private int menuTouchPointer = -1;
     private volatile int inputGeneration;
     private Runnable pendingMenuRelease;
+    private volatile int inventoryMode;
+    private int modeFinger = -1;
+    private final android.graphics.RectF modeBounds = new android.graphics.RectF();
+    private final android.graphics.Paint modePaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+    private void inventoryModeButton(Canvas canvas) {
+        float dp = getResources().getDisplayMetrics().density;
+        float left = safe.left + 8 * dp, top = safe.top + 8 * dp;
+        modeBounds.set(left, top, left + 84 * dp, top + 44 * dp);
+        modePaint.setColor(inventoryMode == 0 ? 0xb0202421 : 0xdf306944);
+        canvas.drawRoundRect(modeBounds, 20 * dp, 20 * dp, modePaint);
+        modePaint.setTextAlign(android.graphics.Paint.Align.CENTER);
+        modePaint.setColor(0xffffffff);
+        modePaint.setTextSize(13 * dp);
+        canvas.drawText(inventoryMode == 0 ? "左键  ›" : inventoryMode == 1 ? "右键  ›" : "Shift  ›",
+                modeBounds.centerX(), modeBounds.centerY() + 4 * dp, modePaint);
+    }
+    private int downMode() {
+        if (jeiSlider.usesMode()) return InputCoordinates.MENU_DOWN_USES;
+        if (!inventoryOpen) return 0;
+        if (inventoryMode == 1) return InputCoordinates.MENU_DOWN_RIGHT;
+        if (inventoryMode == 2) return InputCoordinates.MENU_DOWN_SHIFT;
+        return assist.holdRight ? InputCoordinates.MENU_DOWN_HOLD_RIGHT : 0;
+    }
     private final MenuGesture menu = new MenuGesture((action, point) -> {
         switch (action) {
-            case DOWN -> submitMenuEvent(jeiSlider.usesMode() ? InputCoordinates.MENU_DOWN_USES : 0,
+            case DOWN -> submitMenuEvent(downMode(),
                     menuState, point.x(), point.y(), menuTraceCookie);
             case DRAG -> submitMenuEvent(1, menuState, point.x(), point.y(), 0);
             case UP -> submitMenuEvent(2 | (menuReleaseCount << InputCoordinates.MENU_PREVIEW_SHIFT),
@@ -519,6 +542,7 @@ public final class GameControlsView extends View {
         if (inventoryOpen) {
             Placement bag = bagButton();
             if (bag != null) painter.draw(canvas, bag, true, true, icons, importedIcons);
+            if (assist.inventoryTools) inventoryModeButton(canvas);
         } else if (!screenOpen) {
             for (Placement placement : buttons) {
                 if (!router.visible(placement.button())) continue;
@@ -624,6 +648,8 @@ public final class GameControlsView extends View {
     }
 
     private void releaseAll() {
+        inventoryMode = 0;
+        modeFinger = -1;
         router.cancel();
         bindings.cancel();
         for (Runnable timer : hotbarTimers.values()) mainHandler.removeCallbacks(timer);
@@ -702,7 +728,16 @@ public final class GameControlsView extends View {
         }
 
         if (inventoryOpen) {
-            // Only the bag button is drawn over the inventory. Tapping it sends
+            if (assist.inventoryTools && action != MotionEvent.ACTION_MOVE) {
+                if (action == MotionEvent.ACTION_DOWN && modeBounds.contains(event.getX(index), event.getY(index))) {
+                    modeFinger = id;
+                    inventoryMode = (inventoryMode + 1) % 3;
+                    invalidate();
+                    return true;
+                }
+                if (modeFinger == id) { modeFinger = -1; return true; }
+            }
+            // Tapping the bag sends
             // E again to close; every other touch goes to the container screen.
             Placement bag = bagButton();
             if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
