@@ -78,6 +78,7 @@ internal fun PreferencesScreen(l:LauncherState,wide:Boolean,g1:()->Unit){
                     3->{
                         ActionRow("触控键位","编辑全局或实例布局",Icons.Default.TouchApp){l.openSettingsRoute(SettingsRoute.TouchControls)}
                         SettingSwitch("事件输入",l.eventInput,l::changeEventInput)
+                        TouchOptions()
                     }
                     4->{
                         PerformancePanel(l)
@@ -90,6 +91,7 @@ internal fun PreferencesScreen(l:LauncherState,wide:Boolean,g1:()->Unit){
                     }
                     7->{Brand();AboutPage(l.install)}
                     8->{
+                        TouchOptions(diagnostics = true)
                         SettingSwitch("线程亲和性优化",l.coreExperiment,l::changeCoreExperiment)
                         SettingSwitch("SurfaceView 合成",l.surfaceViewExperiment,l::changeSurfaceViewExperiment)
                         Text("实验选项在下次启动时生效。画面异常时请关闭独立合成层。")

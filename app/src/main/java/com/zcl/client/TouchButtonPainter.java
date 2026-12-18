@@ -79,10 +79,37 @@ final class TouchButtonPainter {
         };
         String label = bitmap != null ? "" : icon.type() == IconType.TEXT
                 ? icon.value() : TouchLayoutStore.bindingLabel(placement.button().binding());
-        draw(canvas, placement.x(), placement.y(), placement.diameter(), bitmap, label, down);
-        if (down && bitmap != null && icon.type() == IconType.IMAGE) {
-            stroke.setColor(0xFF86D65D);
-            canvas.drawCircle(placement.x(), placement.y(), placement.diameter() * .5f, stroke);
+        var extra = placement.button().extra();
+        int alpha = Math.round(255f * (down ? extra.pressed() : extra.opacity()));
+        if (alpha <= 0) return;
+        float x = placement.x(), y = placement.y();
+        float height = placement.diameter(), width = height * extra.aspect();
+        float radius = Math.min(height, width) * (extra.shape().equals("square") ? 0f :
+                extra.shape().equals("round") ? .22f : .5f);
+        if (down) radius *= .85f;
+        fill.setColor(extra.color() == 0 ? (down ? 0xff427752 : 0xff202523) : extra.color());
+        fill.setAlpha(alpha * (down ? 85 : 64) / 100);
+        stroke.setColor(Color.WHITE);
+        stroke.setAlpha(alpha * (down ? 90 : 38) / 100);
+        destination.set(x - width/2, y - height/2, x + width/2, y + height/2);
+        canvas.drawRoundRect(destination, radius, radius, fill);
+        canvas.drawRoundRect(destination, radius, radius, stroke);
+        float edge = Math.min(height, width) * extra.iconScale() * (down ? .76f : .82f);
+        if (extra.mode().equals("stick") || extra.mode().equals("dynamic")) {
+            fill.setColor(Color.WHITE);
+            fill.setAlpha(alpha * 2 / 3);
+            canvas.drawCircle(x, y, edge * .24f, fill);
+        } else if (bitmap != null) {
+            image.setAlpha(alpha);
+            draw(canvas, x, y, edge, bitmap, label, down);
+            image.setAlpha(255);
+        } else {
+            text.setAlpha(alpha);
+            text.setTextSize(edge * .45f);
+            float measured = text.measureText(label);
+            if (measured > width * .86f) text.setTextSize(text.getTextSize() * width * .86f / measured);
+            canvas.drawText(label, x, y - (text.ascent() + text.descent()) * .5f, text);
+            text.setAlpha(255);
         }
     }
 

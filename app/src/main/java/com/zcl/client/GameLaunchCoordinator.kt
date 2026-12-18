@@ -41,6 +41,7 @@ internal class GameLaunchCoordinator(
         }
         return Intent(app, GameActivity::class.java).apply {
             putExtra(GameLaunchSession.EXTRA, sessionId)
+            putExtra("touchOptions", touchBundle(app))
             putExtra(if (instance.isFabric) "fabric" else "minecraft", true)
             putExtra("instanceId", instance.id)
             putExtra("instanceDir", instance.rootDir.absolutePath)
