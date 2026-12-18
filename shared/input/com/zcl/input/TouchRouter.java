@@ -22,6 +22,7 @@ public final class TouchRouter {
     private final Output out;
     private final Map<Integer, Contact> contacts = new HashMap<>();
     private final Map<String, Binding[]> toggled = new HashMap<>();
+    private final Map<String, String> toggleGroups = new HashMap<>();
     private final Map<String, Tap> taps = new HashMap<>();
     private long lastForward = -1000;
     private static final Binding SPRINT = new Binding(TouchLayout.BindingType.KEY, 113);
@@ -30,6 +31,7 @@ public final class TouchRouter {
     private static final Binding A = new Binding(TouchLayout.BindingType.KEY, 29);
     private static final Binding S = new Binding(TouchLayout.BindingType.KEY, 47);
     private static final Binding D = new Binding(TouchLayout.BindingType.KEY, 32);
+    private static final Binding[] DIRECTIONS = {W, A, S, D, SPRINT};
     private static final class Contact {
         Button button;
         Binding[] held = new Binding[0];
@@ -42,12 +44,18 @@ public final class TouchRouter {
         Runnable task;
         long at;
         Binding key;
+        String group;
     }
     public TouchRouter(Output out) { this.out = out; }
     public boolean visible(Button b) {
         Extra e = b.extra();
         return e == null || "group".equals(e.mode()) || !hidden.contains(e.group());
     }
+    public boolean looking() {
+        for (Contact c : contacts.values()) if (c.button.extra().look() && "normal".equals(mode(c.button))) return true;
+        return false;
+    }
+    public boolean lockedOn(Button button) { return toggled.containsKey(button.id()); }
     public boolean gyroHeld() {
         for (Contact c : contacts.values()) if ("gyro".equals(mode(c.button))) return true;
         return false;
@@ -81,7 +89,18 @@ public final class TouchRouter {
         if ("group".equals(m)) {
             String group = e.group();
             if (group != null && !group.isEmpty()) {
-                if (!hidden.remove(group)) hidden.add(group);
+                if (!hidden.remove(group)) {
+                    hidden.add(group);
+                    for (String button : new java.util.ArrayList<>(toggleGroups.keySet())) {
+                        if (group.equals(toggleGroups.get(button))) {
+                            up(toggled.remove(button));
+                            toggleGroups.remove(button);
+                        }
+                    }
+                    for (String button : new java.util.ArrayList<>(taps.keySet())) {
+                        if (group.equals(taps.get(button).group)) out.remove(taps.remove(button).task);
+                    }
+                }
                 for (Integer owner : new java.util.ArrayList<>(contacts.keySet())) {
                     Contact other = contacts.get(owner);
                     if (other != c && !visible(other.button)) end(owner, now, true);
@@ -94,10 +113,11 @@ public final class TouchRouter {
             out.changed();
         } else if ("toggle".equals(m)) {
             Binding[] previous = toggled.remove(b.id());
-            if (previous != null) up(previous);
+            if (previous != null) { up(previous); toggleGroups.remove(b.id()); }
             else {
                 Binding[] keys = keys(b, b.binding());
                 toggled.put(b.id(), keys);
+                toggleGroups.put(b.id(), e.group());
                 down(keys);
             }
             out.changed();
@@ -131,16 +151,23 @@ public final class TouchRouter {
     }
     /** Direction mask uses W=1 A=2 S=4 D=8. */
     public void stick(int id, float x, float y, float deadZone) {
+        stick(id, x, y, deadZone, .88f);
+    }
+    public void stick(int id, float x, float y, float deadZone, float sprint) {
         Contact c = contacts.get(id);
         if (c == null || !("stick".equals(mode(c.button)) || "dynamic".equals(mode(c.button)))) return;
-        int mask = Math.hypot(x, y) < Math.max(0.05f, deadZone) ? 0 :
-                (y < -.35f ? 1 : 0) | (x < -.35f ? 2 : 0) | (y > .35f ? 4 : 0) | (x > .35f ? 8 : 0);
-        Binding[] dirs = {W, A, S, D};
-        for (int i = 0; i < 4; i++) {
+        double length = Math.hypot(x, y);
+        double cutoff = length * .38268343;
+        int mask = length < deadZone ? 0 :
+                (y < -cutoff ? 1 : 0) | (x < -cutoff ? 2 : 0) | (y > cutoff ? 4 : 0)
+                | (x > cutoff ? 8 : 0) | (y <= -sprint ? 16 : 0);
+        if (c.directions == mask) return;
+        Binding[] dirs = DIRECTIONS;
+        for (int i = 0; i < dirs.length; i++) {
             int bit = 1 << i;
             if ((c.directions & bit) != 0 && (mask & bit) == 0) out.release(dirs[i]);
         }
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < dirs.length; i++) {
             int bit = 1 << i;
             if ((c.directions & bit) == 0 && (mask & bit) != 0) out.press(dirs[i]);
         }
@@ -151,8 +178,8 @@ public final class TouchRouter {
         if (c == null) return;
         if (c.timer != null) out.remove(c.timer);
         if (c.directions != 0) {
-            Binding[] dirs = {W, A, S, D};
-            for (int i = 0; i < 4; i++) if ((c.directions & (1 << i)) != 0) out.release(dirs[i]);
+            Binding[] dirs = DIRECTIONS;
+            for (int i = 0; i < dirs.length; i++) if ((c.directions & (1 << i)) != 0) out.release(dirs[i]);
         }
         up(c.held);
         Extra e = c.button.extra();
@@ -174,6 +201,7 @@ public final class TouchRouter {
                 Tap pending = new Tap();
                 pending.at = now;
                 pending.key = c.button.binding();
+                pending.group = e.group();
                 pending.task = () -> {
                     if (taps.remove(key, pending)) tap(c.button, pending.key);
                 };
@@ -187,6 +215,7 @@ public final class TouchRouter {
         for (Integer id : new java.util.ArrayList<>(contacts.keySet())) end(id, 0, true);
         toggled.values().forEach(this::up);
         toggled.clear();
+        toggleGroups.clear();
         for (Tap tap : taps.values()) out.remove(tap.task);
         taps.clear();
         lastForward = -1000;

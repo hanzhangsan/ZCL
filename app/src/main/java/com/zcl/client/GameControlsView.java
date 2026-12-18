@@ -419,7 +419,7 @@ public final class GameControlsView extends View {
     private void syncAssist() {
         if (assist != null && router != null)
             assist.state(foreground && screenState != 0 && !screenOpen,
-                    foreground && lookPointer != -1, foreground && router.gyroHeld());
+                    foreground && (lookPointer != -1 || router.looking()), foreground && router.gyroHeld());
     }
 
     private void loadLayout(Handler worker) {
@@ -472,8 +472,15 @@ public final class GameControlsView extends View {
         } else if (!screenOpen) {
             for (Placement placement : buttons) {
                 if (!router.visible(placement.button())) continue;
-                painter.draw(canvas, placement, pressedButtons.containsValue(placement), false, icons, importedIcons);
+                painter.draw(canvas, placement, pressedButtons.containsValue(placement) || router.lockedOn(placement.button()), false, icons, importedIcons);
             }
+        }
+        if (!screenOpen && hotbarSelection >= 0) {
+            hotbarText.setTextAlign(android.graphics.Paint.Align.CENTER);
+            hotbarText.setTextSize(getHeight() * .042f);
+            hotbarText.setColor(0xeaffffff);
+            hotbarText.setShadowLayer(4, 0, 1, 0xff000000);
+            canvas.drawText(Integer.toString(hotbarSelection + 1), getWidth() * .5f, getHeight() * .78f, hotbarText);
         }
         if (placeJeiSlider(viewport())) {
             jeiSlider.draw(canvas);
@@ -485,6 +492,7 @@ public final class GameControlsView extends View {
         }
     }
 
+    private final android.graphics.Paint hotbarText = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
     private final android.graphics.Paint splitPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
 
     private boolean placeJeiSlider(InputCoordinates.Viewport bounds) {
@@ -526,7 +534,7 @@ public final class GameControlsView extends View {
         long state = screenState;
         boolean eventMode = eventInputActive;
         if (worker != null) {
-            worker.post(() -> {
+            assist.post(worker, () -> {
                 if (release || generation == inputGeneration
                         && (!eventMode || GameActivity.nativeInputState() == state)) action.run();
             });
@@ -540,7 +548,7 @@ public final class GameControlsView extends View {
         boolean events = eventInputActive;
         MotionBatches.Batch queued = moves.offer(pointer, relative, x, y);
         if (queued == null) return;
-        worker.post(() -> {
+        assist.post(worker, () -> {
             MotionBatches.Batch batch = moves.take(queued);
             if (batch == null || generation != inputGeneration
                     || (events && GameActivity.nativeInputState() != state)) return;
@@ -622,6 +630,7 @@ public final class GameControlsView extends View {
         // The soft-keyboard button is always present, independent of chat.
         if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
             if (keyboard != null && keyboard.hit(event.getX(index), event.getY(index))) {
+                releaseAll();
                 keyboardPointer = id;
                 lastKeyboardToggle = SystemClock.uptimeMillis();
                 if (keyboardShown) {
@@ -694,7 +703,7 @@ public final class GameControlsView extends View {
                     if (slideKind(hit) != 0) slidePointers.put(id, slideKind(hit) == 1);
                     router.begin(id, hit.button(), event.getEventTime());
                     updateStick(id, hit, x, y);
-                } else if (slot >= 0) {
+                } else if (slot >= 0 && hotbarPointerId == -1) {
                     hotbarPointerId = id;
                     selectHotbar(slot);
                     if (assist.drop) {
@@ -722,10 +731,10 @@ public final class GameControlsView extends View {
                     float x = event.getX(i), y = event.getY(i);
                     if (pid == hotbarPointerId) {
                         int slot = hotbarSlot(bounds, x, y);
-                        if (slot >= 0 && slot != hotbarSelection) {
+                        if (slot != hotbarSelection) {
                             Runnable timer = hotbarTimers.remove(pid);
                             if (timer != null) mainHandler.removeCallbacks(timer);
-                            selectHotbar(slot);
+                            if (slot >= 0) selectHotbar(slot);
                         }
                         continue;
                     }
@@ -735,7 +744,7 @@ public final class GameControlsView extends View {
                         Placement target = hitControl(x, y);
                         int kind = target == null ? 0 : slideKind(target);
                         if (kind != (movementSlide ? 1 : 2)) target = null;
-                        if (target != held) {
+                        if (target != held && (target == null || held == null || target.button() != held.button())) {
                             router.end(pid, event.getEventTime(), false);
                             pressedButtons.remove(pid);
                             if (target != null) {
@@ -765,7 +774,7 @@ public final class GameControlsView extends View {
                             Binding key = held.button().binding();
                             boolean movement = key != null && key.type() == BindingType.KEY
                                     && (key.code() == 51 || key.code() == 29 || key.code() == 47 || key.code() == 32);
-                            if (movement && next != held) {
+                            if (movement && movementSlide == null && "normal".equals(extra.mode()) && !extra.look() && next != held) {
                                 router.end(pid, event.getEventTime(), false);
                                 pressedButtons.remove(pid);
                                 if (next != null && next.button().binding() != null
@@ -800,7 +809,6 @@ public final class GameControlsView extends View {
                         if (dx != 0 || dy != 0) assist.move(dx, dy);
                     }
                 }
-                invalidate();
                 return true;
             }
             case MotionEvent.ACTION_UP:
@@ -825,10 +833,11 @@ public final class GameControlsView extends View {
     }
 
     private int slideKind(Placement p) {
+        if (!"normal".equals(p.button().extra().mode()) || p.button().extra().look()) return 0;
         Binding b = p.button().binding();
         if (b == null) return 0;
         if (b.type() == BindingType.KEY && (b.code() == 51 || b.code() == 29 || b.code() == 47 || b.code() == 32)) return 1;
-        if (b.type() == BindingType.MOUSE && (b.code() == 1 || b.code() == 3)) return 2;
+        
         return 0;
     }
 
@@ -842,6 +851,7 @@ public final class GameControlsView extends View {
 
     private void selectHotbar(int slot) {
         hotbarSelection = slot;
+        invalidate();
         Binding key = new Binding(BindingType.KEY, KeyEvent.KEYCODE_1 + slot);
         bindings.press(key, SystemClock.uptimeMillis());
         bindings.release(key, SystemClock.uptimeMillis());
@@ -854,7 +864,7 @@ public final class GameControlsView extends View {
         float ox = "dynamic".equals(extra.mode()) && origin != null ? origin[0] : p.x();
         float oy = "dynamic".equals(extra.mode()) && origin != null ? origin[1] : p.y();
         float radius = Math.max(1, p.diameter() / 2);
-        router.stick(id, (x - ox) / radius, (y - oy) / radius, assist.deadZone);
+        router.stick(id, (x - ox) / radius, (y - oy) / radius, assist.deadZone, assist.sprint);
     }
 
     /**

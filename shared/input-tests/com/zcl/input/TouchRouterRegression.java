@@ -71,5 +71,17 @@ public final class TouchRouterRegression {
         router.begin(6, group, 4000);
         check(router.visible(group) && !router.visible(member), "group switch remains visible");
         router.cancel();
+        sink.events.clear();
+        for (int i = 0; i < 5; i++) router.begin(i, button("p" + i, new Binding(BindingType.KEY, 30+i), "normal", List.of(), null, null, ""), 7000);
+        router.end(2, 7020, false);
+        check(sink.events.size() == 6 && sink.events.get(5).equals("-32"), "independent five-finger release");
+        router.cancel();
+        check(sink.events.size() == 10, "all owners released on cancel");
+        sink.events.clear();
+        router.begin(7, stick, 8000);
+        router.stick(7, 0, -.9f, .1f, .8f);
+        router.stick(7, 0, -.2f, .1f, .8f);
+        router.end(7, 8100, false);
+        check(sink.events.equals(List.of("+51", "+113", "-113", "-51")), "stick sprint threshold and inner zone");
     }
 }

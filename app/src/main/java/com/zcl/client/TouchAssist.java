@@ -52,6 +52,17 @@ final class TouchAssist implements SensorEventListener, View.OnAttachStateChange
         view.addOnAttachStateChangeListener(this);
     }
 
+    void post(android.os.Handler worker, Runnable action) {
+        if (gauge == null) { worker.post(action); return; }
+        long start = System.nanoTime();
+        gauge.pending.incrementAndGet();
+        if (!worker.post(() -> {
+            gauge.pending.decrementAndGet();
+            gauge.delay = (System.nanoTime() - start) / 1000;
+            android.os.Trace.beginSection("ZCL input dispatch to bridge");
+            try { action.run(); } finally { android.os.Trace.endSection(); }
+        })) gauge.pending.decrementAndGet();
+    }
     void begin(MotionEvent e) {
         if (gauge != null) {
             gauge.start = System.nanoTime();
@@ -154,11 +165,13 @@ final class TouchAssist implements SensorEventListener, View.OnAttachStateChange
     }
 
     private final class Gauge extends Drawable implements Runnable {
+        final java.util.concurrent.atomic.AtomicInteger pending = new java.util.concurrent.atomic.AtomicInteger();
+        volatile long delay;
         final long[] times = new long[256];
         final long[] sorted = new long[256];
         int index, pointers, samples, gyroSamples;
         long start, since = SystemClock.elapsedRealtime();
-        String line = "", sub = "";
+        String line = "", sub = "", queue = "";
         final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         final float dp = view.getResources().getDisplayMetrics().density;
         @Override public void run() {
@@ -171,10 +184,11 @@ final class TouchAssist implements SensorEventListener, View.OnAttachStateChange
                 + (samples * 1000L / dt) + " Hz  ·  陀螺仪 " + gyroSamples * 1000L / dt + " Hz";
             sub = "触控分发 P95  " + (n == 0 ? "—" : (sorted[(n * 95 + 99) / 100 - 1] / 1000) + " μs")
                 + "  ·  不含游戏与显示";
+            queue = "待分发 " + pending.get() + "  ·  最近排队 " + delay + " μs";
             since = now;
             samples = gyroSamples = index = 0;
             int left = Math.max(0, (view.getWidth() - (int)(300 * dp)) / 2);
-            setBounds(left, (int)(38*dp), left + (int)(300*dp), (int)(84*dp));
+            setBounds(left, (int)(38*dp), left + (int)(300*dp), (int)(100*dp));
             invalidateSelf();
             view.postDelayed(this, 1000);
         }
@@ -186,6 +200,7 @@ final class TouchAssist implements SensorEventListener, View.OnAttachStateChange
             paint.setColor(Color.WHITE);
             c.drawText(line, r.left+10*dp, r.top+17*dp, paint);
             c.drawText(sub, r.left+10*dp, r.top+35*dp, paint);
+            c.drawText(queue, r.left+10*dp, r.top+52*dp, paint);
         }
         @Override public void setAlpha(int a) {}
         @Override public void setColorFilter(ColorFilter filter) {}
