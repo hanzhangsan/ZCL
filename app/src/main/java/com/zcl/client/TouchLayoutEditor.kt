@@ -130,6 +130,7 @@ internal fun TouchLayoutEditor(instance: Instance?, onBack: () -> Unit) {
     var multiSelect by remember { mutableStateOf(false) }
     var undo by remember { mutableStateOf(listOf<List<Button>>()) }
     var redo by remember { mutableStateOf(listOf<List<Button>>()) }
+    var instancePicker by remember { mutableStateOf<List<Instance>?>(null) }
     var presetPicker by remember { mutableStateOf(false) }
     var importPreview by remember { mutableStateOf<List<Button>?>(null) }
     var trial by remember { mutableStateOf(false) }
@@ -176,7 +177,7 @@ internal fun TouchLayoutEditor(instance: Instance?, onBack: () -> Unit) {
     val builtins by produceState<Map<String, Bitmap>>(emptyMap(), context) {
         value = withContext(Dispatchers.IO) { TouchButtonPainter.builtins(context) }
     }
-    val imageIcons = buttons.map { it.icon() }.filter { it.type() == IconType.IMAGE }.toSet()
+    val imageIcons = (importPreview ?: buttons).map { it.icon() }.filter { it.type() == IconType.IMAGE }.toSet()
     val imported by produceState<Map<Icon, Bitmap>>(emptyMap(), imageIcons) {
         value = withContext(Dispatchers.IO) {
             imageIcons.mapNotNull { icon -> TouchLayoutStore.decodeIcon(icon)?.let { icon to it } }.toMap()
@@ -381,6 +382,12 @@ internal fun TouchLayoutEditor(instance: Instance?, onBack: () -> Unit) {
                 Spacer(Modifier.height(4.dp))
                 PanelHeading("预设与文件")
                 OreButton("选择预设", Modifier.fillMaxWidth(), enabled = ready && !busy) { presetPicker = true }
+                OreButton("从其他实例复制", Modifier.fillMaxWidth(), enabled = ready && !busy) {
+                    runTask {
+                        val instances = withContext(Dispatchers.IO) { InstanceStore(context).load().instances }
+                        instancePicker = instances.filter { it.rootDir != instanceDirectory }
+                    }
+                }
                 OreButton("导入并预览", Modifier.fillMaxWidth(), enabled = ready && !busy) {
                     importLayout.launch(arrayOf("*/*"))
                 }
@@ -551,6 +558,30 @@ internal fun TouchLayoutEditor(instance: Instance?, onBack: () -> Unit) {
         ) { togglePanel(EditorPanel.CONTROLS) }
     }
 
+    instancePicker?.let { instances ->
+        AlertDialog(
+            onDismissRequest = { instancePicker = null },
+            title = { Text("从实例复制布局") },
+            text = {
+                if (instances.isEmpty()) Text("没有其他实例")
+                else LazyColumn(Modifier.heightIn(max = 280.dp)) {
+                    items(instances, key = { it.id }) { source ->
+                        TextButton(onClick = {
+                            instancePicker = null
+                            runTask {
+                                val layout = withContext(Dispatchers.IO) {
+                                    TouchLayoutStore.resolve(global, source.rootDir)
+                                }
+                                importPreview = layout
+                                openPanels = emptyList()
+                            }
+                        }) { Text(source.name) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { instancePicker = null }) { Text("取消") } },
+        )
+    }
     if (presetPicker) {
         AlertDialog(onDismissRequest = { presetPicker = false }, title = { Text("选择布局预设") },
             text = {
