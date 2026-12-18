@@ -2,6 +2,7 @@ package com.zcl.client
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
@@ -125,6 +126,30 @@ internal fun TouchLayoutEditor(instance: Instance?, onBack: () -> Unit) {
     var baseline by remember { mutableStateOf<List<Button>>(emptyList()) }
     var buttons by remember { mutableStateOf<List<Button>>(emptyList()) }
     var selected by remember { mutableStateOf<String?>(null) }
+    var selectedIds by remember { mutableStateOf(setOf<String>()) }
+    var multiSelect by remember { mutableStateOf(false) }
+    var undo by remember { mutableStateOf(listOf<List<Button>>()) }
+    var redo by remember { mutableStateOf(listOf<List<Button>>()) }
+    var presetPicker by remember { mutableStateOf(false) }
+    var importPreview by remember { mutableStateOf<List<Button>?>(null) }
+    var trial by remember { mutableStateOf(false) }
+    var shareExport by remember { mutableStateOf(false) }
+    fun commit(next: List<Button>) {
+        if (next == buttons) return
+        undo = (undo + listOf(buttons)).takeLast(60)
+        redo = emptyList()
+        buttons = next
+    }
+    fun selectOnly(id: String?) {
+        selected = id
+        selectedIds = if (id == null) emptySet() else setOf(id)
+    }
+    fun restoreHistory(next: List<Button>) {
+        buttons = next
+        val ids = next.map { it.id() }.toSet()
+        selectedIds = selectedIds.intersect(ids)
+        selected = selectedIds.firstOrNull()
+    }
     var loadedScope by remember { mutableStateOf<Boolean?>(null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
@@ -159,18 +184,31 @@ internal fun TouchLayoutEditor(instance: Instance?, onBack: () -> Unit) {
     }
 
     fun update(id: String, transform: (Button) -> Button) {
-        buttons = buttons.map { if (it.id() == id) transform(it) else it }
+        commit(buttons.map { if (it.id() == id) transform(it) else it })
     }
 
     val previewView = remember { arrayOfNulls<TouchLayoutPreview>(1) }
     val previewChanges = remember {
         object : TouchLayoutPreview.Changes {
             override fun select(id: String?) {
-                if (!busy) selected = id
+                if (!busy && !trial) {
+                    if (multiSelect && id != null) {
+                        selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
+                        selected = selectedIds.lastOrNull()
+                    } else selectOnly(id)
+                }
             }
 
             override fun move(id: String, x: Float, y: Float) {
-                if (!busy) update(id) { it.move(x, y) }
+                if (!busy && !trial) {
+                    val anchor = buttons.firstOrNull { it.id() == id } ?: return
+                    val group = if (id in selectedIds) selectedIds else setOf(id)
+                    val moving = buttons.filter { it.id() in group && !it.extra().locked() }
+                    if (moving.isEmpty()) return
+                    val dx = (x - anchor.x()).coerceIn(-moving.minOf { it.x() }, 1f - moving.maxOf { it.x() })
+                    val dy = (y - anchor.y()).coerceIn(-moving.minOf { it.y() }, 1f - moving.maxOf { it.y() })
+                    commit(buttons.map { if (it.id() in group && !it.extra().locked()) it.move(it.x() + dx, it.y() + dy) else it })
+                }
             }
 
             override fun resize(id: String, size: Float) {
@@ -220,8 +258,8 @@ internal fun TouchLayoutEditor(instance: Instance?, onBack: () -> Unit) {
             Icon(IconType.TEXT, "F"),
             .5f, .5f, .11f,
         )
-        buttons = buttons + button
-        selected = button.id()
+        commit(buttons + button)
+        selectOnly(button.id())
     }
 
     fun resetSelected() {
@@ -231,12 +269,14 @@ internal fun TouchLayoutEditor(instance: Instance?, onBack: () -> Unit) {
     }
 
     fun resetAll() {
-        buttons = TouchLayoutStore.defaults()
-        selected = null
+        commit(TouchLayoutStore.defaults())
+        selectOnly(null)
     }
 
     LaunchedEffect(editingInstance, instanceDirectory) {
-        selected = null
+        selectOnly(null)
+        undo = emptyList()
+        redo = emptyList()
         chooser = null
         val (loaded, exists) = withContext(Dispatchers.IO) {
             val own = if (editingInstance) TouchLayoutStore.read(instanceDirectory) else null
@@ -246,6 +286,32 @@ internal fun TouchLayoutEditor(instance: Instance?, onBack: () -> Unit) {
         buttons = loaded
         overrideExists = exists
         loadedScope = editingInstance
+    }
+
+    val importLayout = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) runTask {
+            importPreview = withContext(Dispatchers.IO) {
+                context.contentResolver.openInputStream(uri)?.use { TouchLayoutStore.importLayout(it) }
+                    ?: error("无法读取布局")
+            }
+            openPanels = emptyList()
+        }
+    }
+    val exportLayout = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        if (uri != null) runTask {
+            val snapshot = buttons
+            withContext(Dispatchers.IO) {
+                context.contentResolver.openOutputStream(uri)?.use { TouchLayoutStore.exportLayout(it, snapshot) }
+                    ?: error("无法写入布局")
+            }
+            message = "布局已导出"
+            if (shareExport) {
+                shareExport = false
+                val intent = Intent(Intent.ACTION_SEND).setType("application/octet-stream")
+                    .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                context.startActivity(Intent.createChooser(intent, "分享布局").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
     }
 
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -258,7 +324,7 @@ internal fun TouchLayoutEditor(instance: Instance?, onBack: () -> Unit) {
     }
 
     fun togglePanel(panel: EditorPanel) {
-        openPanels = if (panel in openPanels) openPanels - panel else openPanels + panel
+        openPanels = if (panel in openPanels) openPanels - panel else listOf(panel)
     }
 
     BackHandler {
@@ -268,6 +334,7 @@ internal fun TouchLayoutEditor(instance: Instance?, onBack: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF0E1311))) {
         val widthForEachPanel = ((maxWidth - 112.dp) / 2).coerceAtLeast(0.dp)
         val panelWidth = (maxWidth * .28f).coerceIn(208.dp, 248.dp).coerceAtMost(widthForEachPanel)
+        val phone = maxHeight < 520.dp
         val leftOpen = EditorPanel.SAVE in openPanels
         val rightOpen = EditorPanel.CONTROLS in openPanels
         val layoutDirection = LocalLayoutDirection.current
@@ -281,7 +348,7 @@ internal fun TouchLayoutEditor(instance: Instance?, onBack: () -> Unit) {
                 modifier = Modifier.matchParentSize(),
                 update = { preview ->
                     preview.setEditorPreferences(showGrid, snapToCenter, snapToButtons, haptics)
-                    preview.update(buttons, selected, builtins, imported, !busy, previewChanges)
+                    preview.update(importPreview ?: buttons, selected, builtins, imported, !busy && !trial && importPreview == null, previewChanges, selectedIds, multiSelect, trial)
                 },
             )
         } else {
@@ -290,7 +357,7 @@ internal fun TouchLayoutEditor(instance: Instance?, onBack: () -> Unit) {
 
         if (leftOpen) {
             EditorSidePanel(
-                "保存配置", Modifier.align(AbsoluteAlignment.CenterLeft).width(panelWidth),
+                "保存配置", if (phone) Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = maxHeight * .52f) else Modifier.align(AbsoluteAlignment.CenterLeft).width(panelWidth).fillMaxHeight(),
                 onClose = { togglePanel(EditorPanel.SAVE) },
             ) {
                 if (message.isNotBlank()) {
@@ -312,6 +379,38 @@ internal fun TouchLayoutEditor(instance: Instance?, onBack: () -> Unit) {
                     Text(if (overrideExists) "独立布局" else "继承全局布局", color = OreColors.TextMuted, fontSize = 12.sp)
                 }
                 Spacer(Modifier.height(4.dp))
+                PanelHeading("预设与文件")
+                OreButton("选择预设", Modifier.fillMaxWidth(), enabled = ready && !busy) { presetPicker = true }
+                OreButton("导入并预览", Modifier.fillMaxWidth(), enabled = ready && !busy) {
+                    importLayout.launch(arrayOf("*/*"))
+                }
+                OreButton("导出布局", Modifier.fillMaxWidth(), enabled = ready && !busy) {
+                    shareExport = false
+                    exportLayout.launch("layout.zcllayout")
+                }
+                OreButton("导出并分享", Modifier.fillMaxWidth(), enabled = ready && !busy) {
+                    shareExport = true
+                    exportLayout.launch("layout.zcllayout")
+                }
+                OreButton("备份 V1", Modifier.fillMaxWidth(), enabled = ready && !busy) {
+                    val directory = if (editingInstance) instanceDirectory ?: return@OreButton else global
+                    runTask {
+                        val ok = withContext(Dispatchers.IO) { TouchLayoutStore.backupV1(directory) }
+                        message = if (ok) "V1 已备份" else "没有可备份的 V1 布局"
+                    }
+                }
+                OreButton("恢复 V1 备份", Modifier.fillMaxWidth(), enabled = ready && !busy) {
+                    val directory = if (editingInstance) instanceDirectory ?: return@OreButton else global
+                    runTask {
+                        val ok = withContext(Dispatchers.IO) { TouchLayoutStore.restoreV1(directory) }
+                        if (ok) {
+                            val restored = withContext(Dispatchers.IO) { TouchLayoutStore.resolve(global, if (editingInstance) directory else null) }
+                            commit(restored)
+                            selectOnly(null)
+                        }
+                        message = if (ok) "已恢复 V1 布局" else "没有 V1 备份"
+                    }
+                }
                 PanelHeading("布局操作")
                 OreButton(
                     if (editingInstance) "保存到当前实例" else "保存全局布局",
@@ -331,9 +430,63 @@ internal fun TouchLayoutEditor(instance: Instance?, onBack: () -> Unit) {
         }
         if (rightOpen) {
             EditorSidePanel(
-                "空间与触控配置", Modifier.align(AbsoluteAlignment.CenterRight).width(panelWidth),
+                "空间与触控配置", if (phone) Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = maxHeight * .52f) else Modifier.align(AbsoluteAlignment.CenterRight).width(panelWidth).fillMaxHeight(),
                 onClose = { togglePanel(EditorPanel.CONTROLS) },
             ) {
+                PanelHeading("编辑")
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    OreButton("撤销", Modifier.weight(1f), enabled = undo.isNotEmpty() && !busy) {
+                        redo = redo + listOf(buttons)
+                        val next = undo.last()
+                        undo = undo.dropLast(1)
+                        restoreHistory(next)
+                    }
+                    OreButton("重做", Modifier.weight(1f), enabled = redo.isNotEmpty() && !busy) {
+                        undo = undo + listOf(buttons)
+                        val next = redo.last()
+                        redo = redo.dropLast(1)
+                        restoreHistory(next)
+                    }
+                }
+                EditorPreference("多选模式", multiSelect) { multiSelect = it }
+                EditorPreference("试用", trial) { trial = it; if (it) selectOnly(null) }
+                if (selectedIds.isNotEmpty()) {
+                    Text("已选 ${selectedIds.size} 个", color = OreColors.TextMuted)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OreButton("复制", Modifier.weight(1f), enabled = !busy && buttons.size + selectedIds.size <= TouchLayout.MAX_BUTTONS) {
+                            val copies = buttons.filter { it.id() in selectedIds }.map {
+                                Button(UUID.randomUUID().toString(), it.binding(), it.icon(),
+                                    (it.x() + .03f).coerceAtMost(1f), (it.y() + .03f).coerceAtMost(1f), it.size()).withExtra(it.extra())
+                            }
+                            commit(buttons + copies)
+                            selectedIds = copies.map { it.id() }.toSet()
+                            selected = copies.lastOrNull()?.id()
+                        }
+                        OreButton("层级前移", Modifier.weight(1f), enabled = !busy) {
+                            commit(buttons.filterNot { it.id() in selectedIds } + buttons.filter { it.id() in selectedIds })
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OreButton("左对齐", Modifier.weight(1f), enabled = selectedIds.size > 1 && !busy) {
+                            val x = buttons.filter { it.id() in selectedIds }.minOf { it.x() }
+                            commit(buttons.map { if (it.id() in selectedIds && !it.extra().locked()) it.move(x, it.y()) else it })
+                        }
+                        OreButton("镜像", Modifier.weight(1f), enabled = !busy) {
+                            commit(buttons.map { if (it.id() in selectedIds && !it.extra().locked()) it.move(1f - it.x(), it.y()) else it })
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OreButton("水平等距", Modifier.weight(1f), enabled = selectedIds.size > 2 && !busy) {
+                            val group = buttons.filter { it.id() in selectedIds }.sortedBy { it.x() }
+                            val step = (group.last().x() - group.first().x()) / (group.size - 1)
+                            val positions = group.mapIndexed { index, b -> b.id() to (group.first().x() + index * step) }.toMap()
+                            commit(buttons.map { if (it.id() in positions && !it.extra().locked()) it.move(positions.getValue(it.id()), it.y()) else it })
+                        }
+                        OreButton("层级后移", Modifier.weight(1f), enabled = !busy) {
+                            commit(buttons.filter { it.id() in selectedIds } + buttons.filterNot { it.id() in selectedIds })
+                        }
+                    }
+                }
                 PanelHeading("按键编辑")
                 if (message.isNotBlank()) Text(message, color = OreColors.TextMuted, fontSize = 12.sp)
                 EditorButtonControls(
@@ -354,14 +507,17 @@ internal fun TouchLayoutEditor(instance: Instance?, onBack: () -> Unit) {
                     onPreviewSize = { id, size -> previewView[0]?.previewSize(id, size) },
                     onResize = { size -> selectedButton?.let { button -> update(button.id()) { it.resize(size) } } },
                     onReset = { resetSelected() },
-                    onDeselect = { selected = null },
+                    onDeselect = { selectOnly(null) },
                     onDelete = {
                         selectedButton?.let { button ->
-                            buttons = buttons.filterNot { it.id() == button.id() }
-                            selected = null
+                            commit(buttons.filterNot { it.id() == button.id() })
+                            selectOnly(null)
                         }
                     },
                 )
+                if (selectedButton != null && selectedIds.size == 1) {
+                    AdvancedTouchProperties(selectedButton, ready && !busy) { next -> update(selectedButton.id()) { next } }
+                }
                 Spacer(Modifier.height(4.dp))
                 PanelHeading("空间")
                 EditorPreference("显示网格", showGrid) {
@@ -387,12 +543,39 @@ internal fun TouchLayoutEditor(instance: Instance?, onBack: () -> Unit) {
 
         PanelEdgeButton(
             if (leftOpen) "<" else ">", if (leftOpen) "收起保存配置" else "展开保存配置",
-            Modifier.align(AbsoluteAlignment.CenterLeft).absoluteOffset(x = if (leftOpen) panelWidth else leftCutout),
+            if (phone) Modifier.align(Alignment.TopStart) else Modifier.align(AbsoluteAlignment.CenterLeft).absoluteOffset(x = if (leftOpen) panelWidth else leftCutout),
         ) { togglePanel(EditorPanel.SAVE) }
         PanelEdgeButton(
             if (rightOpen) ">" else "<", if (rightOpen) "收起空间与触控配置" else "展开空间与触控配置",
-            Modifier.align(AbsoluteAlignment.CenterRight).absoluteOffset(x = if (rightOpen) -panelWidth else -rightCutout),
+            if (phone) Modifier.align(Alignment.TopEnd) else Modifier.align(AbsoluteAlignment.CenterRight).absoluteOffset(x = if (rightOpen) -panelWidth else -rightCutout),
         ) { togglePanel(EditorPanel.CONTROLS) }
+    }
+
+    if (presetPicker) {
+        AlertDialog(onDismissRequest = { presetPicker = false }, title = { Text("选择布局预设") },
+            text = {
+                Column {
+                    TouchLayoutStore.presets().forEach { preset ->
+                        TextButton(onClick = {
+                            commit(preset.buttons())
+                            selectOnly(null)
+                            presetPicker = false
+                        }) { Text(preset.name()) }
+                    }
+                }
+            }, confirmButton = { TextButton(onClick = { presetPicker = false }) { Text("取消") } })
+    }
+    if (importPreview != null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Row(Modifier.background(OreColors.Background).padding(8.dp)) {
+                TextButton(onClick = { importPreview = null }) { Text("取消预览") }
+                TextButton(onClick = {
+                    importPreview?.let { commit(it) }
+                    importPreview = null
+                    selectOnly(null)
+                }) { Text("应用导入") }
+            }
+        }
     }
 
     if (selectedButton != null) {
@@ -444,6 +627,9 @@ internal fun TouchLayoutEditor(instance: Instance?, onBack: () -> Unit) {
                             TouchLayoutStore.resolve(global, null)
                         }
                         buttons = inherited
+                        undo = emptyList()
+                        redo = emptyList()
+                        selectedIds = emptySet()
                         baseline = inherited
                         selected = null
                         overrideExists = false
@@ -487,7 +673,7 @@ private fun EditorSidePanel(
     content: @Composable () -> Unit,
 ) {
     Column(
-        modifier.fillMaxHeight()
+        modifier
             .background(OreColors.Background, RoundedCornerShape(24.dp))
             .border(1.dp, OreColors.Border, RoundedCornerShape(24.dp))
             // Make the whole opaque surface a hit target, including gaps between controls.
@@ -617,7 +803,7 @@ private fun EditorRow(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun BindingPicker(onDismiss: () -> Unit, onSelect: (Binding) -> Unit) {
+internal fun BindingPicker(onDismiss: () -> Unit, onSelect: (Binding) -> Unit) {
     var query by remember { mutableStateOf("") }
     val matches = TouchLayoutStore.KEYS.filter { it.matches(query) }
     AlertDialog(

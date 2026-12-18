@@ -41,6 +41,10 @@ final class TouchLayoutPreview extends View {
     private Map<String, Bitmap> builtins = Map.of();
     private Map<Icon, Bitmap> images = Map.of();
     private String selected;
+    private java.util.Set<String> selectedIds = java.util.Set.of();
+    private boolean multiSelect;
+    private boolean trial;
+    private String pressedId;
     private Changes changes;
     private Placement dragging;
     private Placement resizing;
@@ -79,13 +83,17 @@ final class TouchLayoutPreview extends View {
     }
 
     void update(List<Button> buttons, String selected, Map<String, Bitmap> builtins,
-            Map<Icon, Bitmap> images, boolean enabled, Changes changes) {
+            Map<Icon, Bitmap> images, boolean enabled, Changes changes, java.util.Set<String> selectedIds, boolean multiSelect, boolean trial) {
         if (!enabled || !this.buttons.equals(buttons)) finishGesture(false);
         if (!this.buttons.equals(buttons)) {
             this.buttons = buttons;
             project();
         }
         this.selected = selected;
+        this.selectedIds = selectedIds;
+        this.multiSelect = multiSelect;
+        this.trial = trial;
+        if (!trial) pressedId = null;
         if (!enabled || sizePreview != null && !sizePreview.button().id().equals(selected)) sizePreview = null;
         this.builtins = builtins;
         this.images = images;
@@ -136,7 +144,28 @@ final class TouchLayoutPreview extends View {
         for (int index = 0; index < placements.size(); index++) {
             Placement placement = index == editedIndex && edited != null ? edited : placements.get(index);
             if (sizePreview != null && sizePreview.button().id().equals(placement.button().id())) placement = sizePreview;
+            if (edited != null && dragging != null && selectedIds.contains(placement.button().id())
+                    && !placement.button().extra().locked() && index != editedIndex) {
+                float dx = edited.button().x() - dragging.button().x();
+                float dy = edited.button().y() - dragging.button().y();
+                Button b = placement.button();
+                placement = TouchLayout.project(b.move(Math.max(0, Math.min(1, b.x() + dx)),
+                        Math.max(0, Math.min(1, b.y() + dy))), viewport);
+            }
             painter.draw(canvas, placement, false, false, builtins, images);
+            if (trial && placement.button().id().equals(pressedId)) {
+                marks.setStyle(Paint.Style.FILL);
+                marks.setColor(0x5586D65D);
+                canvas.drawCircle(placement.x(), placement.y(), placement.diameter() * .5f, marks);
+            }
+            if (!trial && selectedIds.contains(placement.button().id())) {
+                marks.setStyle(Paint.Style.STROKE);
+                marks.setStrokeWidth(Math.max(2f, density * 1.5f));
+                marks.setPathEffect(dash);
+                marks.setColor(0xFFFFFFFF);
+                canvas.drawCircle(placement.x(), placement.y(), placement.diameter() * .56f, marks);
+                marks.setPathEffect(null);
+            }
         }
         Placement selectedPlacement = sizePreview != null ? sizePreview : selectedPlacement();
         if (selectedPlacement != null) {
@@ -220,6 +249,18 @@ final class TouchLayoutPreview extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
+        if (trial) {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) {
+                Placement hit = TouchLayout.hit(placements, event.getX(), event.getY());
+                pressedId = hit == null ? null : hit.button().id();
+                invalidate();
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                pressedId = null;
+                invalidate();
+            }
+            return true;
+        }
         if (!editingEnabled || changes == null || getWidth() <= 0 || getHeight() <= 0) return false;
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN -> {
@@ -228,7 +269,7 @@ final class TouchLayoutPreview extends View {
                 touchX = event.getX();
                 touchY = event.getY();
                 Placement selectedPlacement = selectedPlacement();
-                if (selectedPlacement != null && Math.hypot(
+                if (!multiSelect && selectedPlacement != null && !selectedPlacement.button().extra().locked() && Math.hypot(
                         touchX - handleX(selectedPlacement), touchY - handleY(selectedPlacement)) <= 18 * density) {
                     resizing = selectedPlacement;
                     editedIndex = placements.indexOf(selectedPlacement);
@@ -294,7 +335,7 @@ final class TouchLayoutPreview extends View {
         if (pointer == -1) return;
         Placement result = edited;
         boolean wasResizing = resizing != null;
-        if (commit && result != null && editedIndex >= 0) placements.set(editedIndex, result);
+        
         dragging = null;
         resizing = null;
         edited = null;
