@@ -10,6 +10,7 @@ import android.util.Log;
 import android.view.KeyEvent;
 
 import com.zcl.input.TouchLayout;
+import com.zcl.input.TouchLayout.Extra;
 import com.zcl.input.TouchLayout.Binding;
 import com.zcl.input.TouchLayout.BindingType;
 import com.zcl.input.TouchLayout.Button;
@@ -39,7 +40,7 @@ public final class TouchLayoutStore {
     private static final int MAX_SNAPSHOT = 12 * 1024 * 1024;
     private static final int ICON_EDGE = 256;
     private static final int MAX_ICON = 280 * 1024;
-    private static final int VERSION = 1;
+    private static final int VERSION = 2;
     public static final List<String> BUILTINS = List.of(
             "btn_forward", "btn_backward", "btn_left", "btn_right", "btn_jump", "btn_sneak",
             "btn_left_click", "btn_right_click", "btn_chat", "btn_bag_close", "btn_bag_open",
@@ -73,7 +74,9 @@ public final class TouchLayoutStore {
                 key("forward", KeyEvent.KEYCODE_W, "btn_forward", .17f, .60f, .14f),
                 key("backward", KeyEvent.KEYCODE_S, "btn_backward", .17f, .92f, .14f),
                 key("left", KeyEvent.KEYCODE_A, "btn_left", .17f - movementOffset, .76f, .14f),
-                key("right", KeyEvent.KEYCODE_D, "btn_right", .17f + movementOffset, .76f, .14f));
+                key("right", KeyEvent.KEYCODE_D, "btn_right", .17f + movementOffset, .76f, .14f),
+                textKey("sprint", KeyEvent.KEYCODE_CTRL_LEFT, "疾跑", .315f, .85f),
+                textKey("pause", KeyEvent.KEYCODE_ESCAPE, "菜单", .055f, .23f));
     }
 
     public static boolean needsBackpackMod(Button button) {
@@ -94,15 +97,158 @@ public final class TouchLayoutStore {
         return buttons == null ? defaults() : buttons;
     }
 
-    public static List<Button> read(File directory) {
+    public record Preset(String name, List<Button> buttons) {}
+    private static Button textKey(String id, int code, String label, float x, float y) {
+        return new Button(id, new Binding(BindingType.KEY, code), new Icon(IconType.TEXT, label), x, y, .096f);
+    }
+    public static List<Preset> presets() {
+        ArrayList<Button> stick = new ArrayList<>(defaults());
+        stick.removeIf(b -> Set.of("forward","left","right","backward").contains(b.id()));
+        stick.add(new Button("stick", new Binding(BindingType.KEY, KeyEvent.KEYCODE_W),
+                new Icon(IconType.TEXT, "移动"), .17f, .74f, .29f,
+                new Extra("dynamic", List.of(), null, null, 350, false, false, 1, 1.3f, .7f, 1, 1, "circle", 0, false, "")));
+        ArrayList<Button> combat = new ArrayList<>(), tablet = new ArrayList<>(), mods = new ArrayList<>(defaults());
+        for (Button b : defaults()) {
+            combat.add(switch (b.id()) {
+                case "attack" -> b.move(.14f, .16f).resize(.15f);
+                case "use" -> b.move(.86f, .23f).resize(.14f);
+                default -> b;
+            });
+            tablet.add(b.move(.5f + (b.x() - .5f) * .94f, .5f + (b.y() - .5f) * .94f).resize(b.size() * .9f));
+        }
+        for (int i = 0; i < 6; i++) mods.add(textKey("function-" + i, KeyEvent.KEYCODE_F1 + i, "F" + (i+1), .06f + .07f*i, .08f));
+        return List.of(new Preset("经典增强", defaults()), new Preset("现代摇杆", List.copyOf(stick)),
+                new Preset("四指竞技", List.copyOf(combat)), new Preset("模组增强", List.copyOf(mods)),
+                new Preset("平板布局", List.copyOf(tablet)));
+    }
+    private static JSONObject binding(Binding b) throws JSONException {
+        return b == null ? null : new JSONObject().put("type", b.type().name()).put("code", b.code());
+    }
+    private static Binding binding(JSONObject o) throws JSONException {
+        return o == null ? null : new Binding(BindingType.valueOf(o.getString("type")), o.getInt("code"));
+    }
+    private static JSONObject encodeExtra(Extra e) throws JSONException {
+        JSONArray keys = new JSONArray();
+        for (Binding key : e.chord()) keys.put(binding(key));
+        return new JSONObject().put("mode", e.mode()).put("chord", keys)
+                .put("hold", binding(e.hold())).put("twice", binding(e.twice())).put("holdMs", e.holdMs())
+                .put("look", e.look()).put("haptic", e.haptic()).put("aspect", e.aspect())
+                .put("hit", e.hit()).put("opacity", e.opacity()).put("pressed", e.pressed())
+                .put("iconScale", e.iconScale()).put("shape", e.shape()).put("color", e.color())
+                .put("locked", e.locked()).put("group", e.group());
+    }
+
+    private static Extra decodeExtra(JSONObject o) throws JSONException, IOException {
+        JSONArray keys = o.getJSONArray("chord");
+        if (keys.length() > 3) throw new IOException("组合键过多");
+        List<Binding> chord = new ArrayList<>();
+        for (int i = 0; i < keys.length(); i++) chord.add(binding(keys.getJSONObject(i)));
+        return new Extra(o.getString("mode"), chord, binding(o.optJSONObject("hold")), binding(o.optJSONObject("twice")),
+                o.getInt("holdMs"), o.getBoolean("look"), o.getBoolean("haptic"),
+                (float)o.getDouble("aspect"), (float)o.getDouble("hit"), (float)o.getDouble("opacity"),
+                (float)o.getDouble("pressed"), (float)o.getDouble("iconScale"), o.getString("shape"),
+                o.getInt("color"), o.getBoolean("locked"), o.getString("group"));
+    }
+    private static void checkKey(Binding b) throws IOException {
+        if (b != null && (b.type() == BindingType.KEY ? !KEY_CODES.contains(b.code()) :
+                b.code() < 1 || b.code() > 3)) throw new IOException("不支持的按键");
+    }
+    private static void checkExtra(Extra e) throws IOException {
+        if (!Set.of("normal", "toggle", "stick", "dynamic", "group", "scroll", "gyro").contains(e.mode())
+                || !Set.of("circle", "round", "square").contains(e.shape())
+                || e.group().length() > 16 || !e.group().matches("[\\p{L}\\p{N}_-]*")
+                || ("group".equals(e.mode()) && e.group().isEmpty())
+                || !inRange(e.aspect(), .5f, 3) || !inRange(e.hit(), .6f, 2)
+                || !inRange(e.opacity(), 0, 1) || !inRange(e.pressed(), 0, 1)
+                || !inRange(e.iconScale(), .5f, 1.5f) || e.holdMs() < 150 || e.holdMs() > 1200
+                || e.chord().size() > 3 || new HashSet<>(e.chord()).size() != e.chord().size())
+            throw new IOException("无效的触控行为或外观参数");
+        for (Binding b : e.chord()) checkKey(b);
+        checkKey(e.hold());
+        checkKey(e.twice());
+    }
+
+    public static List<Button> importLayout(InputStream input) throws IOException {
+        return TouchArchive.read(input);
+    }
+    public static void exportLayout(java.io.OutputStream output, List<Button> buttons) throws IOException {
+        TouchArchive.write(output, buttons);
+    }
+
+    private static File backup(File dir) { return new File(dir, FILENAME + ".v1.bak"); }
+    private static byte[] bytes(File f) throws IOException {
+        try (InputStream in = new FileInputStream(f)) { return readBounded(in, MAX_SNAPSHOT); }
+    }
+    private static int version(byte[] data) throws IOException {
+        try { return new JSONObject(new String(data, StandardCharsets.UTF_8)).getInt("version"); }
+        catch (JSONException ex) { throw new IOException("无效的布局版本", ex); }
+    }
+    private static void writeAtomic(File destination, byte[] data) throws IOException {
+        AtomicFile file = new AtomicFile(destination);
+        FileOutputStream out = file.startWrite();
+        try {
+            out.write(data);
+            out.getFD().sync();
+            file.finishWrite(out);
+        } catch (IOException | RuntimeException ex) {
+            file.failWrite(out);
+            throw ex;
+        }
+    }
+    public static synchronized boolean backupV1(File directory) throws IOException {
+        File current = layoutFile(directory).getBaseFile(), saved = backup(directory);
+        if (!current.isFile()) return false;
+        byte[] source = bytes(current);
+        if (version(source) != 1) return saved.isFile() && version(bytes(saved)) == 1;
+        decode(source);
+        if (!saved.exists()) writeAtomic(saved, source);
+        if (!java.util.Arrays.equals(source, bytes(saved))) throw new IOException("旧布局备份校验失败，保留原文件");
+        return true;
+    }
+
+    public static synchronized boolean restoreV1(File directory) throws IOException {
+        File saved = backup(directory);
+        if (!saved.isFile()) return false;
+        byte[] data = bytes(saved);
+        if (version(data) != 1) throw new IOException("无效的旧布局备份");
+        List<Button> old = decode(data);
+        File current = layoutFile(directory).getBaseFile();
+        if (current.isFile() && version(bytes(current)) == VERSION)
+            writeAtomic(new File(directory, FILENAME + ".before-restore"), bytes(current));
+        // Re-encode the old controls so the automatic migration will not run again.
+        save(directory, old);
+        return true;
+    }
+    public static synchronized List<Button> read(File directory) {
         if (directory == null) return null;
-        File snapshot = layoutFile(directory).getBaseFile();
-        if (!snapshot.isFile()) return null;
-        // AtomicFile's openRead can discard a pending .new file. The game process
-        // only needs the last complete snapshot while the launcher saves a new one.
-        try (InputStream input = new FileInputStream(snapshot)) {
-            JSONObject root = new JSONObject(new String(readBounded(input, MAX_SNAPSHOT), StandardCharsets.UTF_8));
-            if (root.getInt("version") != VERSION) throw new IOException("未知布局版本");
+        File current = layoutFile(directory).getBaseFile();
+        if (!current.isFile()) return null;
+        try {
+            byte[] data = bytes(current);
+            List<Button> original = decode(data);
+            if (version(data) == 1) {
+                try {
+                    if (backupV1(directory) && java.util.Arrays.equals(data, bytes(current))) {
+                        save(directory, defaults());
+                        return defaults();
+                    }
+                } catch (IOException | RuntimeException failure) {
+                    Log.w("ZCLTouchLayout", "Keeping original controls", failure);
+                }
+            }
+            return original;
+        } catch (IOException | RuntimeException ex) {
+            Log.w("ZCLTouchLayout", "Invalid touch layout", ex);
+            return null;
+        }
+    }
+
+    static List<Button> decode(byte[] data) throws IOException {
+        if (data.length > MAX_SNAPSHOT) throw new IOException("布局文件过大");
+        try {
+            JSONObject root = new JSONObject(new String(data, StandardCharsets.UTF_8));
+            int v = root.getInt("version");
+            if (v != 1 && v != VERSION) throw new IOException("未知布局版本");
             JSONArray array = root.getJSONArray("buttons");
             if (array.length() > TouchLayout.MAX_BUTTONS) throw new IOException("按钮数量超出上限");
             ArrayList<Button> buttons = new ArrayList<>(array.length());
@@ -113,17 +259,17 @@ public final class TouchLayoutStore {
                         new Binding(BindingType.valueOf(entry.getString("binding")), entry.getInt("code")),
                         new Icon(IconType.valueOf(entry.getString("icon")), entry.getString("value")),
                         (float) entry.getDouble("x"), (float) entry.getDouble("y"), (float) entry.getDouble("size"));
+                if (v == VERSION) button = button.withExtra(decodeExtra(entry.getJSONObject("extra")));
                 validate(button, ids);
                 buttons.add(button);
             }
             return List.copyOf(buttons);
-        } catch (IOException | JSONException | IllegalArgumentException invalid) {
-            Log.w("ZCLTouchLayout", "Ignoring invalid touch layout in " + directory, invalid);
-            return null;
+        } catch (JSONException | IllegalArgumentException invalid) {
+            throw new IOException("无效的布局数据", invalid);
         }
     }
 
-    public static void save(File directory, List<Button> buttons) throws IOException {
+    static byte[] encode(List<Button> buttons) throws IOException {
         if (buttons.size() > TouchLayout.MAX_BUTTONS) throw new IOException("按钮数量超出上限");
         byte[] data;
         try {
@@ -135,7 +281,7 @@ public final class TouchLayoutStore {
                         .put("id", button.id()).put("binding", button.binding().type().name())
                         .put("code", button.binding().code()).put("icon", button.icon().type().name())
                         .put("value", button.icon().value()).put("x", button.x()).put("y", button.y())
-                        .put("size", button.size()));
+                        .put("size", button.size()).put("extra", encodeExtra(button.extra())));
             }
             data = new JSONObject().put("version", VERSION).put("buttons", array).toString()
                     .getBytes(StandardCharsets.UTF_8);
@@ -143,6 +289,14 @@ public final class TouchLayoutStore {
             throw new IOException("布局数据无效", invalid);
         }
         if (data.length > MAX_SNAPSHOT) throw new IOException("布局文件过大");
+        return data;
+    }
+
+    public static synchronized void save(File directory, List<Button> buttons) throws IOException {
+        byte[] data = encode(buttons);
+        File current = layoutFile(directory).getBaseFile();
+        if (current.isFile() && version(bytes(current)) == 1 && !backupV1(directory))
+            throw new IOException("请先备份旧布局");
         if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("无法创建布局目录");
         AtomicFile file = layoutFile(directory);
         FileOutputStream output = file.startWrite();
@@ -156,7 +310,9 @@ public final class TouchLayoutStore {
         }
     }
 
-    public static void remove(File directory) throws IOException {
+    public static synchronized void remove(File directory) throws IOException {
+        File current = layoutFile(directory).getBaseFile();
+        if (current.isFile() && version(bytes(current)) == 1) backupV1(directory);
         AtomicFile file = layoutFile(directory);
         file.delete();
         if (file.getBaseFile().exists() || new File(directory, FILENAME + ".bak").exists()) {
@@ -227,6 +383,7 @@ public final class TouchLayoutStore {
     }
 
     private static void validate(Button button, Set<String> ids) throws IOException {
+        checkExtra(button.extra());
         if (!button.id().matches("[a-zA-Z0-9_-]{1,64}") || !ids.add(button.id())
                 || !inRange(button.x(), 0, 1) || !inRange(button.y(), 0, 1)
                 || !inRange(button.size(), TouchLayout.MIN_SIZE, TouchLayout.MAX_SIZE)) {

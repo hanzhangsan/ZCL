@@ -17,25 +17,44 @@ public final class TouchLayout {
 
     public record Binding(BindingType type, int code) {}
     public record Icon(IconType type, String value) {}
-    public record Button(String id, Binding binding, Icon icon, float x, float y, float size) {
+    public record Extra(String mode, List<Binding> chord, Binding hold, Binding twice, int holdMs,
+            boolean look, boolean haptic, float aspect, float hit, float opacity, float pressed,
+            float iconScale, String shape, int color, boolean locked, String group) {
+        public Extra { chord = List.copyOf(chord); }
+        public static Extra defaults(Binding key) {
+            return new Extra("normal", List.of(), null, null, 350,
+                    key != null && key.type() == BindingType.MOUSE && key.code() != 2, false,
+                    1, 1.15f, .78f, 1, 1, "circle", 0, false, "");
+        }
+    }
+    public record Button(String id, Binding binding, Icon icon, float x, float y, float size, Extra extra) {
+        public Button(String id, Binding binding, Icon icon, float x, float y, float size) {
+            this(id, binding, icon, x, y, size, Extra.defaults(binding));
+        }
+        public Button withExtra(Extra value) {
+            return new Button(id, binding, icon, x, y, size, value);
+        }
         public Button move(float x, float y) {
-            return new Button(id, binding, icon, x, y, size);
+            return new Button(id, binding, icon, x, y, size, extra);
         }
         public Button resize(float size) {
-            return new Button(id, binding, icon, x, y, size);
+            return new Button(id, binding, icon, x, y, size, extra);
         }
         public Button bind(Binding binding) {
-            return new Button(id, binding, icon, x, y, size);
+            return new Button(id, binding, icon, x, y, size, extra);
         }
         public Button style(Icon icon) {
-            return new Button(id, binding, icon, x, y, size);
+            return new Button(id, binding, icon, x, y, size, extra);
         }
     }
     public record Placement(Button button, float x, float y, float diameter) {
         public boolean hit(float x, float y) {
             float dx = x - this.x;
             float dy = y - this.y;
-            float r = diameter * .575f;
+            Extra style = button.extra();
+            dx /= style.aspect();
+            float r = diameter * .5f * style.hit();
+            if (!"circle".equals(style.shape())) return Math.abs(dx) <= r && Math.abs(dy) <= r;
             return dx * dx + dy * dy <= r * r;
         }
     }
