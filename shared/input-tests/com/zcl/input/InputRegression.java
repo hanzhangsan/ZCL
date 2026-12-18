@@ -17,6 +17,7 @@ public final class InputRegression {
         screenRevision();
         menuGestures();
         motionBatches();
+        TouchRouterRegression.run();
         stackSplit();
         touchMetadata();
         surfaceStartup();

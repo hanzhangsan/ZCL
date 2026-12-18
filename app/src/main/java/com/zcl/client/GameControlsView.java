@@ -17,6 +17,7 @@ import com.zcl.input.InputCoordinates;
 import com.zcl.input.MenuGesture;
 import com.zcl.input.MotionBatches;
 import com.zcl.input.TouchBindings;
+import com.zcl.input.TouchRouter;
 import com.zcl.input.TouchLayout;
 import com.zcl.input.TouchLayout.Binding;
 import com.zcl.input.TouchLayout.BindingType;
@@ -61,6 +62,14 @@ public final class GameControlsView extends View {
     private long lastKeyboardToggle;
     private int keyboardPointer = -1;
 
+    private final TouchAssist assist;
+    private final TouchRouter router;
+    private final Map<Integer, float[]> buttonPositions = new HashMap<>();
+    private final Map<Integer, Boolean> slidePointers = new HashMap<>();
+    private final Map<Integer, float[]> stickOrigins = new HashMap<>();
+    private final Map<Integer, Runnable> hotbarTimers = new HashMap<>();
+    private int hotbarSelection = -1;
+    private int hotbarPointerId = -1;
     private int lookPointer = -1;
     private float lookLastX, lookLastY;
 
@@ -280,6 +289,7 @@ public final class GameControlsView extends View {
             });
         }
         updateHudVisibility();
+        syncAssist();
         if (redraw) invalidate();
     }
 
@@ -340,6 +350,7 @@ public final class GameControlsView extends View {
         foreground = hasFocus && getWindowVisibility() == VISIBLE;
         if (!foreground) cancelInput();
         refreshAfterFocusChange();
+        syncAssist();
     }
 
     @Override
@@ -374,6 +385,7 @@ public final class GameControlsView extends View {
             });
         }
         releaseAll();
+        if (assist != null) assist.state(false, false, false);
     }
 
     private void submitMenuEvent(int action, long state, double x, double y, int cookie) {
@@ -385,7 +397,29 @@ public final class GameControlsView extends View {
         this.instanceDir = instanceDir;
         this.fpsView = fpsView;
         this.performanceCapture = performanceCapture;
+        assist = new TouchAssist(this, (dx, dy) -> submitMove(pollHandler, -2, true, dx, dy));
+        router = new TouchRouter(new TouchRouter.Output() {
+            public void press(Binding b) { bindings.press(b, SystemClock.uptimeMillis()); }
+            public void release(Binding b) { bindings.release(b, SystemClock.uptimeMillis()); }
+            public void later(Runnable r, long delay) { mainHandler.postDelayed(r, delay); }
+            public void remove(Runnable r) { mainHandler.removeCallbacks(r); }
+            public void changed() { syncAssist(); invalidate(); }
+            public void scroll(int direction) {
+                postGameInput(false, () -> SDLActivity.onNativeMouse(0, MotionEvent.ACTION_SCROLL, 0f, direction, false));
+            }
+            public void pulse(boolean haptic) {
+                if (haptic) performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+            }
+        });
         setFocusable(false);
+    }
+
+    boolean touchEventMode() { return eventInputActive; }
+
+    private void syncAssist() {
+        if (assist != null && router != null)
+            assist.state(foreground && screenState != 0 && !screenOpen,
+                    foreground && lookPointer != -1, foreground && router.gyroHeld());
     }
 
     private void loadLayout(Handler worker) {
@@ -437,6 +471,7 @@ public final class GameControlsView extends View {
             if (bag != null) painter.draw(canvas, bag, true, true, icons, importedIcons);
         } else if (!screenOpen) {
             for (Placement placement : buttons) {
+                if (!router.visible(placement.button())) continue;
                 painter.draw(canvas, placement, pressedButtons.containsValue(placement), false, icons, importedIcons);
             }
         }
@@ -531,7 +566,15 @@ public final class GameControlsView extends View {
     }
 
     private void releaseAll() {
+        router.cancel();
         bindings.cancel();
+        for (Runnable timer : hotbarTimers.values()) mainHandler.removeCallbacks(timer);
+        hotbarTimers.clear();
+        buttonPositions.clear();
+        stickOrigins.clear();
+        slidePointers.clear();
+        hotbarPointerId = -1;
+        hotbarSelection = -1;
         pressedButtons.clear();
         hotbarPointer = -1;
         lookPointer = -1;
@@ -540,6 +583,12 @@ public final class GameControlsView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
+        assist.begin(event);
+        try { return handleTouchEvent(event); }
+        finally { assist.end(); syncAssist(); }
+    }
+
+    private boolean handleTouchEvent(MotionEvent event) {
         int action = event.getActionMasked();
         int index = event.getActionIndex();
         int id = event.getPointerId(index);
@@ -634,69 +683,178 @@ public final class GameControlsView extends View {
         switch (action) {
             case MotionEvent.ACTION_DOWN:
             case MotionEvent.ACTION_POINTER_DOWN: {
-                float x = event.getX(index);
-                float y = event.getY(index);
+                float x = event.getX(index), y = event.getY(index);
                 if (!bounds.contains(x, y)) return true;
+                Placement hit = hitControl(x, y);
                 int slot = hotbarSlot(bounds, x, y);
-                Placement hit = TouchLayout.hit(buttons, x, y);
                 if (hit != null) {
                     pressedButtons.put(id, hit);
-                    bindings.press(hit.button().binding(), event.getEventTime());
-                    invalidate();
+                    buttonPositions.put(id, new float[]{x, y});
+                    stickOrigins.put(id, new float[]{x, y});
+                    if (slideKind(hit) != 0) slidePointers.put(id, slideKind(hit) == 1);
+                    router.begin(id, hit.button(), event.getEventTime());
+                    updateStick(id, hit, x, y);
                 } else if (slot >= 0) {
-                    hotbarPointer = id;
-                    Binding key = new Binding(BindingType.KEY, KeyEvent.KEYCODE_1 + slot);
-                    bindings.press(key, event.getEventTime());
-                    bindings.release(key, event.getEventTime());
-                    return true;
-                } else if (lookPointer == -1 && x > getWidth() * 0.30f) {
+                    hotbarPointerId = id;
+                    selectHotbar(slot);
+                    if (assist.drop) {
+                        Runnable drop = () -> {
+                            if (hotbarPointerId == id) {
+                                Binding q = new Binding(BindingType.KEY, KeyEvent.KEYCODE_Q);
+                                bindings.press(q, SystemClock.uptimeMillis());
+                                bindings.release(q, SystemClock.uptimeMillis());
+                            }
+                        };
+                        hotbarTimers.put(id, drop);
+                        mainHandler.postDelayed(drop, 600);
+                    }
+                } else if (lookPointer == -1 && x > getWidth() * assist.cameraStart) {
                     lookPointer = id;
                     lookLastX = x;
                     lookLastY = y;
                 }
+                invalidate();
                 return true;
             }
             case MotionEvent.ACTION_MOVE: {
                 for (int i = 0; i < event.getPointerCount(); i++) {
                     int pid = event.getPointerId(i);
-                    if (pid == hotbarPointer) {
+                    float x = event.getX(i), y = event.getY(i);
+                    if (pid == hotbarPointerId) {
+                        int slot = hotbarSlot(bounds, x, y);
+                        if (slot >= 0 && slot != hotbarSelection) {
+                            Runnable timer = hotbarTimers.remove(pid);
+                            if (timer != null) mainHandler.removeCallbacks(timer);
+                            selectHotbar(slot);
+                        }
+                        continue;
+                    }
+                    Placement held = pressedButtons.get(pid);
+                    Boolean movementSlide = slidePointers.get(pid);
+                    if (movementSlide != null) {
+                        Placement target = hitControl(x, y);
+                        int kind = target == null ? 0 : slideKind(target);
+                        if (kind != (movementSlide ? 1 : 2)) target = null;
+                        if (target != held) {
+                            router.end(pid, event.getEventTime(), false);
+                            pressedButtons.remove(pid);
+                            if (target != null) {
+                                pressedButtons.put(pid, target);
+                                router.begin(pid, target.button(), event.getEventTime());
+                            }
+                            held = target;
+                        }
+                    }
+                    if (held != null) {
+                        float[] last = buttonPositions.get(pid);
+                        TouchLayout.Extra extra = held.button().extra();
+                        if (extra != null && "scroll".equals(extra.mode()) && last != null) {
+                            float step = Math.max(16f, held.diameter() * .22f);
+                            while (Math.abs(y - last[1]) >= step) {
+                                int direction = y > last[1] ? -1 : 1;
+                                router.scroll(pid, direction);
+                                last[1] -= direction * step;
+                            }
+                            last[0] = x;
+                            continue;
+                        }
+                        if (extra != null && ("stick".equals(extra.mode()) || "dynamic".equals(extra.mode()))) {
+                            updateStick(pid, held, x, y);
+                        } else {
+                            Placement next = hitControl(x, y);
+                            Binding key = held.button().binding();
+                            boolean movement = key != null && key.type() == BindingType.KEY
+                                    && (key.code() == 51 || key.code() == 29 || key.code() == 47 || key.code() == 32);
+                            if (movement && next != held) {
+                                router.end(pid, event.getEventTime(), false);
+                                pressedButtons.remove(pid);
+                                if (next != null && next.button().binding() != null
+                                        && next.button().binding().type() == BindingType.KEY
+                                        && (next.button().binding().code() == 51 || next.button().binding().code() == 29
+                                        || next.button().binding().code() == 47 || next.button().binding().code() == 32)) {
+                                    pressedButtons.put(pid, next);
+                                    router.begin(pid, next.button(), event.getEventTime());
+                                }
+                            } else if (extra != null && extra.look() && last != null) {
+                                assist.move(x - last[0], y - last[1]);
+                            }
+                        }
+                        if (last != null) { last[0] = x; last[1] = y; }
+                        continue;
+                    }
+                    if (movementSlide != null) {
+                        float[] last = buttonPositions.get(pid);
+                        if (last != null) { last[0] = x; last[1] = y; }
                         continue;
                     }
                     if (pid == lookPointer) {
-                        float x = event.getX(i);
-                        float y = event.getY(i);
-                        float dx = x - lookLastX;
-                        float dy = y - lookLastY;
-                        lookLastX = x;
-                        lookLastY = y;
-                        if (dx != 0f || dy != 0f) {
-                            submitMove(pollHandler, pid, true, dx, dy);
+                        float dx = 0f, dy = 0f;
+                        float previousX = lookLastX, previousY = lookLastY;
+                        for (int sample = 0; sample < event.getHistorySize(); sample++) {
+                            float hx = event.getHistoricalX(i, sample), hy = event.getHistoricalY(i, sample);
+                            dx += hx - previousX; dy += hy - previousY;
+                            previousX = hx; previousY = hy;
                         }
+                        dx += x - previousX; dy += y - previousY;
+                        lookLastX = x; lookLastY = y;
+                        if (dx != 0 || dy != 0) assist.move(dx, dy);
                     }
-                }
-                return true;
-            }
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_POINTER_UP: {
-                if (id == hotbarPointer) {
-                    hotbarPointer = -1;
-                    return true;
-                }
-                Placement released = pressedButtons.remove(id);
-                if (released != null) bindings.release(released.button().binding(), event.getEventTime());
-                if (id == lookPointer) {
-                    lookPointer = -1;
                 }
                 invalidate();
                 return true;
             }
-            case MotionEvent.ACTION_CANCEL: {
-                releaseAll();
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_POINTER_UP: {
+                Runnable timer = hotbarTimers.remove(id);
+                if (timer != null) mainHandler.removeCallbacks(timer);
+                if (id == hotbarPointerId) { hotbarPointerId = -1; hotbarSelection = -1; }
+                router.end(id, event.getEventTime(), false);
+                pressedButtons.remove(id);
+                slidePointers.remove(id);
+                buttonPositions.remove(id);
+                stickOrigins.remove(id);
+                if (id == lookPointer) lookPointer = -1;
+                invalidate();
                 return true;
             }
-            default:
+            case MotionEvent.ACTION_CANCEL:
+                cancelInput();
                 return true;
+            default: return true;
         }
+    }
+
+    private int slideKind(Placement p) {
+        Binding b = p.button().binding();
+        if (b == null) return 0;
+        if (b.type() == BindingType.KEY && (b.code() == 51 || b.code() == 29 || b.code() == 47 || b.code() == 32)) return 1;
+        if (b.type() == BindingType.MOUSE && (b.code() == 1 || b.code() == 3)) return 2;
+        return 0;
+    }
+
+    private Placement hitControl(float x, float y) {
+        for (int i = buttons.size() - 1; i >= 0; i--) {
+            Placement p = buttons.get(i);
+            if (router.visible(p.button()) && p.hit(x, y)) return p;
+        }
+        return null;
+    }
+
+    private void selectHotbar(int slot) {
+        hotbarSelection = slot;
+        Binding key = new Binding(BindingType.KEY, KeyEvent.KEYCODE_1 + slot);
+        bindings.press(key, SystemClock.uptimeMillis());
+        bindings.release(key, SystemClock.uptimeMillis());
+    }
+
+    private void updateStick(int id, Placement p, float x, float y) {
+        TouchLayout.Extra extra = p.button().extra();
+        if (extra == null || !("stick".equals(extra.mode()) || "dynamic".equals(extra.mode()))) return;
+        float[] origin = stickOrigins.get(id);
+        float ox = "dynamic".equals(extra.mode()) && origin != null ? origin[0] : p.x();
+        float oy = "dynamic".equals(extra.mode()) && origin != null ? origin[1] : p.y();
+        float radius = Math.max(1, p.diameter() / 2);
+        router.stick(id, (x - ox) / radius, (y - oy) / radius, assist.deadZone);
     }
 
     /**
