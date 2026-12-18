@@ -52,6 +52,45 @@ public final class GameControlsView extends View {
     private Map<String, Bitmap> icons = Map.of();
     private Map<Icon, Bitmap> importedIcons = Map.of();
     private InputCoordinates.Viewport layoutViewport;
+    private android.graphics.Insets safe = android.graphics.Insets.NONE;
+    private final Map<Integer, Binding> diagonals = new HashMap<>();
+    private void diagonal(int id, Binding next) {
+        Binding old = diagonals.get(id);
+        if (java.util.Objects.equals(old, next)) return;
+        long now = SystemClock.uptimeMillis();
+        if (old != null) bindings.release(old, now);
+        if (next == null) diagonals.remove(id);
+        else {
+            diagonals.put(id, next);
+            bindings.press(next, now);
+        }
+    }
+    // The gap between two orthogonal D-pad buttons belongs to both directions.
+    private Placement directionAt(int id, float x, float y) {
+        Placement first = null, second = null;
+        float nearest = Float.MAX_VALUE, next = Float.MAX_VALUE;
+        for (int i = 0; i < buttons.size(); i++) {
+            Placement p = buttons.get(i);
+            if (slideKind(p) != 1 || !router.visible(p.button())) continue;
+            float dx = x - p.x(), dy = y - p.y();
+            float distance = (dx*dx + dy*dy) / (p.diameter() * p.diameter());
+            if (distance > .90f) continue;
+            if (distance < nearest) {
+                second = first; next = nearest;
+                first = p; nearest = distance;
+            } else if (distance < next) { next = distance; second = p; }
+        }
+        if (second != null && nearest > .20f) {
+            int a = first.button().binding().code(), b = second.button().binding().code();
+            if ((a == 51 || a == 47) != (b == 51 || b == 47)) {
+                if (pressedButtons.get(id) == second) { Placement temp = first; first = second; second = temp; }
+                diagonal(id, second.button().binding());
+                return first;
+            }
+        }
+        diagonal(id, null);
+        return first;
+    }
     private Placement keyboard;
     private final File instanceDir;
     private boolean layoutLoaded;
@@ -313,6 +352,11 @@ public final class GameControlsView extends View {
 
     @Override
     public WindowInsets onApplyWindowInsets(WindowInsets insets) {
+        android.graphics.Insets next = insets.getInsets(WindowInsets.Type.displayCutout() | WindowInsets.Type.mandatorySystemGestures());
+        if (!next.equals(safe)) {
+            safe = next;
+            if (layoutViewport != null) { cancelInput(); layoutViewport = null; invalidate(); }
+        }
         if (SystemClock.uptimeMillis() - lastKeyboardToggle > 1200) {
             boolean visible = insets.isVisible(WindowInsets.Type.ime());
             if (keyboardShown != visible) {
@@ -458,6 +502,12 @@ public final class GameControlsView extends View {
         buttons.clear();
         keyboard = null;
         if (bounds.width() <= 0 || bounds.height() <= 0) return;
+        // Only the virtual pad is inset. World, menu and hotbar coordinates use the original viewport.
+        double x = Math.max(bounds.left(), safe.left);
+        double y = Math.max(bounds.top(), safe.top);
+        double w = Math.min(bounds.left() + bounds.width(), getWidth() - safe.right) - x;
+        double h = Math.min(bounds.top() + bounds.height(), getHeight() - safe.bottom) - y;
+        if (w > 0 && h > 0) bounds = new InputCoordinates.Viewport(x, y, w, h);
         for (Button button : layout) buttons.add(TouchLayout.project(button, bounds));
         keyboard = TouchLayout.softKeyboard(bounds);
     }
@@ -581,6 +631,7 @@ public final class GameControlsView extends View {
         buttonPositions.clear();
         stickOrigins.clear();
         slidePointers.clear();
+        diagonals.clear();
         hotbarPointerId = -1;
         hotbarSelection = -1;
         pressedButtons.clear();
@@ -741,7 +792,7 @@ public final class GameControlsView extends View {
                     Placement held = pressedButtons.get(pid);
                     Boolean movementSlide = slidePointers.get(pid);
                     if (movementSlide != null) {
-                        Placement target = hitControl(x, y);
+                        Placement target = movementSlide ? directionAt(pid, x, y) : hitControl(x, y);
                         int kind = target == null ? 0 : slideKind(target);
                         if (kind != (movementSlide ? 1 : 2)) target = null;
                         if (target != held && (target == null || held == null || target.button() != held.button())) {
@@ -819,6 +870,7 @@ public final class GameControlsView extends View {
                 router.end(id, event.getEventTime(), false);
                 pressedButtons.remove(id);
                 slidePointers.remove(id);
+                diagonal(id, null);
                 buttonPositions.remove(id);
                 stickOrigins.remove(id);
                 if (id == lookPointer) lookPointer = -1;
