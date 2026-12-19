@@ -29,28 +29,22 @@ internal fun Library(l:LauncherState,wide:Boolean,create:()->Unit,play:(String?)
     var query by rememberSaveable { mutableStateOf("") }
     var loader by rememberSaveable { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
-    val matches=l.instances.filter { it.name.contains(query,true)&&(loader.isEmpty()||it.loaderKind==loader) }
-    val selected=l.instanceDetail?:if(wide) matches.firstOrNull{it.id==l.activeInstanceId}?:matches.firstOrNull() else null
+    val matches=l.instances.filter { (it.name.contains(query.trim(),true)||it.versionId.contains(query.trim(),true))&&(loader.isEmpty()||it.loaderKind==loader) }
+    val selected=(l.instanceDetail?.takeIf { !wide || it in matches })?:if(wide) matches.firstOrNull{it.id==l.activeInstanceId}?:matches.firstOrNull() else null
     BackHandler(l.instanceDetail!=null){l.closeInstanceDetail()}
     Row(verticalAlignment=Alignment.CenterVertically){
         Text("游戏库",Modifier.weight(1f),style=MaterialTheme.typography.headlineMedium)
-        Button(create){ Icon(Icons.Default.Add,null);Text("新建实例") }
+        Button(create,shape=RoundedCornerShape(12.dp)){ Icon(Icons.Default.Add,null);Spacer(Modifier.width(8.dp));Text("新建实例") }
     }
-    Row(Modifier.fillMaxSize().padding(top=14.dp),horizontalArrangement=Arrangement.spacedBy(16.dp)){
-        if(wide||selected==null) Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),singleLine=true,label={Text("搜索实例")})
-            Box{
-                OutlinedButton({menu=true},Modifier.fillMaxWidth()){
-                    Text(loader.ifEmpty{"全部加载器"},Modifier.weight(1f));Icon(Icons.Default.ExpandMore,null)
-                }
-                DropdownMenu(menu,{menu=false}){
-                    (listOf("")+l.instances.map{it.loaderKind}.distinct()).forEach { k->
-                        DropdownMenuItem({Text(k.ifEmpty{"全部加载器"})},{loader=k;menu=false;l.closeInstanceDetail()})
-                    }
-                }
+    Row(Modifier.fillMaxSize().padding(top=14.dp),horizontalArrangement=Arrangement.spacedBy(24.dp)){
+        if(wide||selected==null) Column(Modifier.weight(if(wide) .8f else 1f),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),singleLine=true,shape=RoundedCornerShape(12.dp),leadingIcon={Icon(Icons.Default.Search,null)},label={Text("搜索实例")})
+            FeatureFilter("加载器",loader.ifEmpty{"全部加载器"},listOf("全部加载器")+l.instances.map{it.loaderKind}.distinct()) { k ->
+                loader=if(k=="全部加载器") "" else k
+                l.closeInstanceDetail()
             }
-            if(matches.isEmpty()) Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){ Text(if(l.instances.isEmpty())"尚未创建实例" else "没有匹配的实例") }
-            LazyColumn(verticalArrangement=Arrangement.spacedBy(6.dp)){
+            if(matches.isEmpty()) FeatureEmpty(if(l.instances.isEmpty()) "尚未创建实例" else "没有匹配的实例")
+            LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)){
                 items(matches,key={it.id}){g->
                     val icon=instanceIcons.getOrNull(l.instanceIcon(g.id))?:Icons.Default.Layers
                     ActionRow(g.name,g.versionId+" · "+g.loaderTitle,if(g.id==l.activeInstanceId) Icons.Default.CheckCircle else icon){l.openInstanceDetail(g.id)}
@@ -58,7 +52,7 @@ internal fun Library(l:LauncherState,wide:Boolean,create:()->Unit,play:(String?)
             }
         }
         if(selected!=null) key(selected.id){
-            ScrollPane(Modifier.weight(if(wide)1.5f else 1f)){
+            ScrollPane(Modifier.weight(if(wide)1.3f else 1f)){
                 val active=selected.id==l.activeInstanceId
                 if(!active) FilledTonalButton({l.selectInstance(selected.id)},enabled=!l.instanceBusy){Text("设为当前实例")}
                 else Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
