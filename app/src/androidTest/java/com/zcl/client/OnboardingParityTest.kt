@@ -31,10 +31,7 @@ class OnboardingParityTest {
                 LauncherTheme {
                     val style = LocalAppearance.current
                     SideEffect {
-                        if (appearance == null) {
-                            appearance = style
-                            previousWelcome = style["welcome"]
-                        }
+                        appearance = style
                     }
                     if (revisit) Welcome(launcher, false, {}, returning = true)
                     else Welcome(launcher, false, {}, returning = false)
@@ -70,6 +67,7 @@ class OnboardingParityTest {
             compose.onNodeWithText("添加游戏账户").assertIsDisplayed()
             click(name)
             click(if (skip) "暂时跳过" else "继续")
+            compose.runOnIdle { previousWelcome = appearance?.get("welcome") }
             click("进入启动器")
             compose.runOnIdle { revisit = true }
             compose.onNodeWithText("添加游戏账户").assertIsDisplayed()
