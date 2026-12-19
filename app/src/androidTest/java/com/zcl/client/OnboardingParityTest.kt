@@ -76,6 +76,9 @@ class OnboardingParityTest {
                 previousWelcome?.let { appearance?.update("welcome", it) }
                 launcher.accounts.firstOrNull { it.name == name }?.let { launcher.removeAccount(it.id) }
             }
+            if (previousWelcome != null) {
+                compose.waitUntil(30_000) { appearance?.get("welcome") == previousWelcome }
+            }
             compose.waitUntil(30_000) { !launcher.authRunning && launcher.accounts.none { it.name == name } }
             if (previousAccount != null) {
                 compose.runOnIdle { launcher.selectAccount(previousAccount) }
