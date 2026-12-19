@@ -84,3 +84,22 @@ internal fun AddAccountDialog(launcher: LauncherState, onDismiss: () -> Unit) {
         }
     }, confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } })
 }
+
+@Composable
+internal fun AccountSwitcher(l: LauncherState, dismiss: () -> Unit) {
+    var adding by rememberSaveable { mutableStateOf(false) }
+    AlertDialog(onDismissRequest = dismiss, title = { Text("切换账户") }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            l.accounts.forEach { account ->
+                ListItem(headlineContent = { Text(account.name) },
+                    supportingContent = { Text(if (account.online) "Microsoft 在线账户" else "离线账户") },
+                    trailingContent = {
+                        if (account.id == l.activeAccount?.id) Icon(Icons.Default.Check, "当前账户")
+                        else TextButton(onClick = { l.selectAccount(account.id); dismiss() }) { Text("切换") }
+                    })
+            }
+            FilledTonalButton(onClick = { adding = true }) { Icon(Icons.Default.Add, null); Text("添加账户") }
+        }
+    }, confirmButton = { TextButton(onClick = dismiss) { Text("关闭") } })
+    if (adding) AddAccountDialog(l) { adding = false }
+}
