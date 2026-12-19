@@ -121,22 +121,23 @@ internal fun CreateFlow(l:LauncherState,tablet:Boolean,dismiss:()->Unit,started:
         if(step==0)dismiss() else if(step==4&&preview!=null)preview=null else step=if(step==4)0 else step-1
     }
     Dialog({back()},properties=DialogProperties(usePlatformDefaultWidth=false)){
-        Surface(Modifier.widthIn(max=if(tablet)560.dp else 840.dp).fillMaxWidth().fillMaxHeight(if(tablet).88f else 1f),shape=RoundedCornerShape(if(tablet)32.dp else 0.dp)){
+        Surface(Modifier.widthIn(max=if(tablet)560.dp else 840.dp).fillMaxWidth().fillMaxHeight(if(tablet).88f else 1f),shape=RoundedCornerShape(if(tablet)24.dp else 0.dp), color=MaterialTheme.colorScheme.background){
             Column(Modifier.safeDrawingPadding().imePadding().padding(18.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
                 Row(verticalAlignment=Alignment.CenterVertically){
                     IconButton({back()}){Icon(Icons.Default.ArrowBack,"返回")}
                     Text(listOf("新建实例","选择加载器","名称与图标","确认安装","网络导入")[step],Modifier.weight(1f),style=MaterialTheme.typography.headlineSmall)
                     IconButton(dismiss){Icon(Icons.Default.Close,"关闭")}
                 }
+                if(step in 0..3) LinearProgressIndicator(progress={ (step+1)/4f },modifier=Modifier.fillMaxWidth())
                 if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
                 if(step==0){
                     Text("Vulkan · 推荐 26.3，26.2 为实验性支持")
-                    OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),label={Text("搜索版本号")},singleLine=true)
+                    OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),label={Text("搜索版本号")},shape=RoundedCornerShape(12.dp),leadingIcon={Icon(Icons.Default.Search,null)},singleLine=true)
                     holder.SaveableStateProvider("versions"){ VersionList(query,{game=it;step=1},{step=4}) }
                 }else ScrollPane(Modifier.fillMaxWidth()){
                     when(step){
                         1->listOf("vanilla","fabric","forge","neoforge").forEach { k->
-                            ActionRow(if(k=="vanilla")"原版" else k.replaceFirstChar{it.uppercase()},game,Icons.Default.Extension){
+                            ActionRow(if(k=="vanilla")"原版" else k.replaceFirstChar{it.uppercase()},when(k){"vanilla"->"无模组加载器";"fabric"->"轻量模组支持";"forge"->"Forge 模组生态";else->"NeoForge 模组生态"},Icons.Default.Extension){
                                 loader=k
                                 if(name.isBlank())name="Minecraft "+game+" "+loader
                                 step=2
@@ -145,14 +146,14 @@ internal fun CreateFlow(l:LauncherState,tablet:Boolean,dismiss:()->Unit,started:
                         2->{
                             OutlinedTextField(name,{name=it},Modifier.fillMaxWidth(),label={Text("实例名称")},singleLine=true)
                             LazyRow {itemsIndexed(instanceIcons){i,image->IconToggleButton(icon==i,{icon=i}){Icon(image,"图标 "+(i+1))}}}
-                            Button({step=3},enabled=name.isNotBlank()){Text("下一步")}
+                            Button({step=3},enabled=name.isNotBlank(),shape=RoundedCornerShape(12.dp)){Text("下一步")}
                         }
                         3->{
                             Icon(instanceIcons[icon],null,Modifier.size(56.dp))
                             Text(name,style=MaterialTheme.typography.titleLarge)
                             Text(game+" · "+loader)
                             if(game=="26.2")Text("实验性版本，尚未完成 ARM64 Vulkan 真机验证。")
-                            Button({if(l.createAndDownload(name.trim(),game,loader,icon))started() else error="请等待当前操作完成"},enabled=available){Text("确认安装")}
+                            Button({if(l.createAndDownload(name.trim(),game,loader,icon))started() else error="请等待当前操作完成"},enabled=available,shape=RoundedCornerShape(12.dp)){Text("确认安装")}
                         }
                         4->{
                             val manifest=preview
