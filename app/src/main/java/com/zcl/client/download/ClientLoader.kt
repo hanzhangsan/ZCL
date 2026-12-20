@@ -19,6 +19,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withTimeoutOrNull
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -27,6 +29,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object ClientLoader {
+    @Volatile var installerReleaseUncertain: Boolean = false
+        private set
     // The bundled ARM64 runtime has a verified 26.3 renderer ABI. 26.2 is experimental.
     val versions = listOf("26.3", "26.2")
 
@@ -301,16 +305,30 @@ internal object ClientLoader {
                     ))
                 }
             }
+            val connected = CompletableDeferred<Unit>()
+            val released = CompletableDeferred<Unit>()
+            val death = IBinder.DeathRecipient {
+                installerReleaseUncertain = false
+                released.complete(Unit)
+            }
             val connection = object : ServiceConnection {
                 private fun failed() {
                     result.completeExceptionally(IllegalStateException(
                         "安装进程异常退出。详情：${File(work, "jvm-launch.log").path}",
                     ))
                 }
-                override fun onServiceConnected(name: ComponentName, service: IBinder) = Unit
-                override fun onServiceDisconnected(name: ComponentName) = failed()
-                override fun onBindingDied(name: ComponentName) = failed()
-                override fun onNullBinding(name: ComponentName) = failed()
+                override fun onServiceConnected(name: ComponentName, service: IBinder) {
+                    try { service.linkToDeath(death, 0) }
+                    catch (_: android.os.RemoteException) { released.complete(Unit) }
+                    connected.complete(Unit)
+                }
+                override fun onServiceDisconnected(name: ComponentName) {
+                    released.complete(Unit); connected.complete(Unit); failed()
+                }
+                override fun onBindingDied(name: ComponentName) { connected.complete(Unit); failed() }
+                override fun onNullBinding(name: ComponentName) {
+                    released.complete(Unit); connected.complete(Unit); failed()
+                }
             }
             val request = Intent(context, LoaderInstallService::class.java)
                 .putExtra("work", work.path)
@@ -321,7 +339,16 @@ internal object ClientLoader {
             } catch (error: kotlinx.coroutines.TimeoutCancellationException) {
                 throw IllegalStateException("客户端处理阶段超时。详情：${File(work, "jvm-launch.log").path}", error)
             } finally {
-                context.unbindService(connection)
+                // Wait for the installer JVM process before releasing the instance file lease.
+                withContext(NonCancellable + Dispatchers.Main.immediate) {
+                    withTimeoutOrNull(10_000L) { connected.await() }
+                    context.unbindService(connection)
+                    if (withTimeoutOrNull(30_000L) { released.await() } == null) {
+                        installerReleaseUncertain = true
+                        released.invokeOnCompletion { installerReleaseUncertain = false }
+                        error("加载器安装进程未释放")
+                    }
+                }
             }
         }
     }
