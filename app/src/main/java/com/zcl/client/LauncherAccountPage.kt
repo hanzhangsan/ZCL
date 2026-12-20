@@ -103,3 +103,35 @@ internal fun AccountSwitcher(l: LauncherState, dismiss: () -> Unit) {
     }, confirmButton = { TextButton(onClick = dismiss) { Text("关闭") } })
     if (adding) AddAccountDialog(l) { adding = false }
 }
+
+@Composable
+internal fun AccountChoices(l: LauncherState) {
+    var offline by rememberSaveable { mutableStateOf(false) }
+    var browserError by remember { mutableStateOf(false) }
+    val uri = LocalUriHandler.current
+    GroupedList {
+        ActionRow("添加 Microsoft 账户", "使用设备码授权", Glyph.ShieldCheck) { l.signIn() }
+        ActionRow("添加离线账户", "仅需一个玩家名称", Glyph.UserPlus) { offline = true }
+    }
+    l.deviceCode?.let { code ->
+        Text("在授权页输入代码")
+        Text(code.userCode, style = MaterialTheme.typography.headlineMedium, fontFamily = FontFamily.Monospace)
+        TextButton(onClick = { browserError = runCatching { uri.openUri(code.verificationUri.toString()) }.isFailure }) { Text("打开 Microsoft 授权页") }
+        if (browserError) Text(code.verificationUri.toString())
+    }
+    if (l.authStatus.isNotBlank()) Text(l.authStatus)
+    if (offline) {
+        var name by rememberSaveable { mutableStateOf("") }
+        AdaptiveDialog("添加离线账户", { offline = false }) {
+            OutlinedTextField(name, { name = it.take(16) }, label = { Text("用户名") }, singleLine = true)
+            Button(onClick = { l.addOfflineAccount(name); offline = false }, enabled = name.isNotBlank() && !l.authRunning) { Text("添加并使用") }
+        }
+    }
+}
+
+@Composable
+internal fun CurrentUserRow(l: LauncherState, open: () -> Unit) {
+    ActionRow(l.activeAccount?.name ?: "添加账户",
+        l.activeAccount?.let { if (it.online) "Microsoft 正版账户" else "离线账户" } ?: "选择游戏账户",
+        Glyph.User, open)
+}
