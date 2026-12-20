@@ -683,12 +683,12 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
             val version = com.zcl.client.download.ClientLoader.resolve(versionId, loaderKind)
             val instance = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                 newInstallInstance(name, versionId, loaderKind, version).also { target ->
+                    check(settings.edit().putInt("icon."+target.id, icon).commit())
                     savedTransfer()?.let { record ->
                         record.put("kind", "install"); record.put("instanceId", target.id); saveTransfer(record)
                     }
                 }
             }
-            settings.edit().putInt("icon."+instance.id, icon).apply()
             retryAction = { if (activeInstanceId == instance.id) startDownload() else operationError = "请先切换至 "+instance.name }
             installs.provision(instance) {
                 val budget = modParallel
