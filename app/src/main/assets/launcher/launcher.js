@@ -1,12 +1,12 @@
 'use strict';
-const $=id=>document.getElementById(id),app=$('app'),dlg=$('dlg');
+const $=id=>document.getElementById(id),app=$('app'),dlg=$('dlg'),toastEl=$('toast');
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const colors=['#397A4A','#008673','#727A35','#C66A20','#A87500','#B7455D','#896348','#626661'];
 const names=['森林绿','薄荷青','橄榄绿','暖橙','琥珀黄','玫瑰红','胡桃棕','石墨灰'];
 const tabs=['首页','游戏库','探索','设置'],categories=['外观与布局','账户管理','游戏设置','操作与控制','性能设置','存储与维护','日志与诊断','关于'];
 const loaders=['原版','Fabric','Forge','NeoForge'],tiles=['Trees','Mountain','Flower','Box','Leaf','Sun'];
 let s=null,page=0,sub=-1,modal='',draft={},query='',filter={version:'',loader:''},chosen=null,jobTab=0,trial='';
-let restored=false;
+let restored=false,authPending=false,authBaseline=null,lastOperationError='',lastMessage='';
 function plainText(value,max=120){
  if(typeof value!=='string'||/[:\/]|@/.test(value))return '';
  return value.slice(0,max);
@@ -43,7 +43,7 @@ function renderWithFocus(){
  if(modal==='picker'&&trial)theme(trial);
 }
 let seq=0;const pending=new Map();
-function toast(t){const el=$('toast');el.textContent=t;(dlg.open?dlg:document.body).append(el);clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.textContent='',2800)}
+function toast(t){const el=toastEl;el.textContent=t;(dlg.open?dlg:document.body).append(el);clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.textContent='',2800)}
 function request(action,args={}){
  if(!window.Zcl?.postMessage){toast('启动器连接不可用');return Promise.resolve(null)}
  const id=String(++seq);
@@ -52,11 +52,22 @@ function request(action,args={}){
 function receive(event){
  let msg;try{msg=typeof event.data==='string'?JSON.parse(event.data):event.data}catch{return}
  if(msg?.type==='state'&&msg.data){
-  const first=!s;s=msg.data;normalize();
+  const first=!s,previous=s;s=msg.data;normalize();
+  if(s.operationError&&s.operationError!==lastOperationError){lastOperationError=String(s.operationError);toast(lastOperationError)}
+  if(!s.operationError)lastOperationError='';
+  if(s.message&&s.message!==lastMessage){lastMessage=String(s.message);toast(lastMessage)}
+  if(!s.message)lastMessage='';
+  if(authPending){
+   const u=user(),a=s.auth||{},status=String(a.status||'').toLowerCase();
+   const completed=!!u&&(arr(s.users).length>authBaseline.count||u.id!==authBaseline.id||
+    (authBaseline.expired&&!u.expired)||['success','complete','completed','authorized'].includes(status));
+   if(completed){authPending=false;if(modal==='auth')closePop();if(s.step===2)step(3)}
+  }
   if(first){restore(s.snapshot);renderWithFocus()}
   else {renderWithFocus();if(dlg.open)refreshLive()}
   return
  }
+ if(msg?.type==='operationError'){toast(msg.message||msg.error||msg.data?.message||'操作失败');return}
  if(msg?.type==='result'){
   const resolve=pending.get(String(msg.id));if(resolve){pending.delete(String(msg.id));resolve(msg.ok===false?null:msg.data??true)}
   if(msg.ok===false)toast(msg.error||'操作失败');
@@ -79,7 +90,7 @@ const row=(t,d,cmd,args={},icon='',end='ChevronRight',cls='')=>btn('<span class=
 const tile=n=>'<span class="tile">'+I(n||'Box')+'</span>';
 const tag=t=>'<span class="tag">'+esc(t)+'</span>';
 const empty=(t,i='Box')=>'<div class="emptyState">'+I(i)+'<p>'+esc(t)+'</p></div>';
-function theme(hex=s?.color||colors[0]){
+function theme(hex=s?.color==='wallpaper'?(s.resolvedColor||colors[0]):s?.color||colors[0]){
  if(!/^#[0-9a-f]{6}$/i.test(hex))hex=colors[0];
  const dark=Number(s?.mode)===2||(!Number(s?.mode)&&matchMedia('(prefers-color-scheme: dark)').matches);
  const rgb=hex.slice(1).match(/../g).map(x=>parseInt(x,16));
@@ -119,10 +130,10 @@ function intro(){
 }
 function pop(title,html,kind=''){
  modal=kind;dlg.className=kind;dlg.innerHTML='<section>'+head(title,iconBtn('X','close',{},'关闭'))+html+'</section>';
- document.body.append($('toast'));if(!dlg.open)dlg.showModal();dlg.scrollTop=0;
+ document.body.append(toastEl);if(!dlg.open)dlg.showModal();dlg.scrollTop=0;
 }
-function closePop(){if(dlg.open)dlg.close();modal='';document.body.append($('toast'));theme()}
-dlg.addEventListener('cancel',()=>{modal='';document.body.append($('toast'));theme()});
+function closePop(){if(dlg.open)dlg.close();modal='';document.body.append(toastEl);theme()}
+dlg.addEventListener('cancel',()=>{modal='';document.body.append(toastEl);theme()});
 dlg.addEventListener('click',e=>{if(e.target===dlg){const r=dlg.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closePop()}});
 function colorName(){return names[colors.indexOf(String(s.color).toUpperCase())]|| (s.color==='wallpaper'?'动态取色':s.color)}
 function seg(labels,selected,cmd,key){return '<div class="seg">'+labels.map((t,i)=>btn(esc(t),cmd,{key,value:i},'',Number(selected)===i?'chosen':'')).join('')+'</div>'}
@@ -149,8 +160,8 @@ function authView(){
 function confirmBox(title,description,cmd,args){pop(title,'<p>'+esc(description)+'</p>'+btn('确认',cmd,args,'Trash2','danger')+btn('取消','close',{},'','plain'),'confirm')}
 function info(g){return esc(g.version)+' · '+esc(g.loader)}
 function home(){
- const g=game(),j=arr(s.jobs).find(j=>j.id===g?.id&&j.mod==null&&Number(j.p)<100);
- return '<div class="home"><div class="card hero">'+scene+'<section>'+(g?'<div class="spread"><div class="grow"><h2>'+esc(g.name)+'</h2><p>'+info(g)+'</p></div>'+iconBtn('ChevronDown','switchGame',{},'切换实例')+'</div>'+tag(j?j.error?'安装失败':'安装中 · '+j.p+'%':'准备就绪')+btn(j?j.error?'继续安装':'查看进度':'启动游戏',j?'downloads':'launch',j?{tab:j.error?2:0}:{},j?'Download':'Play','primary large'):
+ const g=game(),j=arr(s.jobs).find(j=>j.instanceId===g?.id&&j.id==='game'&&Number(j.p)<100);
+ return '<div class="home"><div class="card hero">'+scene+'<section>'+(g?'<div class="spread"><div class="grow"><h2>'+esc(g.name)+'</h2><p>'+info(g)+'</p></div>'+iconBtn('ChevronDown','switchGame',{},'切换实例')+'</div>'+tag(j?j.error?'安装失败':'安装中 · '+j.p+'%':'准备就绪')+btn(j?j.error?'继续安装':'查看进度':g.ready===false?'安装游戏':'启动游戏',j?'downloads':'launch',j?{tab:j.error?2:0}:{},j||g.ready===false?'Download':'Play','primary large'):
  '<h2>创建你的第一个实例</h2><p>选择游戏版本，开始新的旅程。</p>'+btn('创建第一个实例','create',{},'Plus','primary large'))+'</section></div><aside class="stack">'+(user()?account():addUsers())+group(g?row('模组管理',arr(g.mods).length+' 个已安装','manageMods',{},'Blocks')+row('实例设置','名称与运行配置','config',{},'Settings'):row('探索模组','浏览 Modrinth','go',{i:2},'Compass'))+btn('切换或添加实例','switchGame',{},'Library','plain')+'</aside></div>';
 }
 function gameList(cmd='selectGame'){
@@ -161,7 +172,7 @@ function library(){
  const g=sub>=0?s.games[sub]:game(),wide=layout().wide;
  return '<section><div class="spread"><h1>游戏库</h1>'+btn('创建实例','create',{},'Plus','primary')+'</div><div class="split">'+(wide||sub<0?'<section>'+gameList('detailGame')+'</section>':'')+
  (wide||sub>=0?g?'<section class="card">'+(!wide?iconBtn('ArrowLeft','back',{},'返回'):'')+tile(g.icon)+'<h2>'+esc(g.name)+'</h2><p>'+info(g)+'</p>'+tag('实例')+
- group(row('启动游戏','运行当前实例','launchGame',{id:g.id},'Play')+row('模组管理',arr(g.mods).length+' 个已安装','manageMods',{i:sub>=0?sub:s.g},'Blocks')+row('实例设置','名称与运行配置','config',{i:sub>=0?sub:s.g},'Settings')+
+ group(row(g.ready===false?'安装游戏':'启动游戏',g.ready===false?'下载游戏资源':'运行当前实例',g.ready===false?'installGame':'launchGame',{id:g.id},g.ready===false?'Download':'Play')+row('模组管理',arr(g.mods).length+' 个已安装','manageMods',{i:sub>=0?sub:s.g},'Blocks')+row('实例设置','名称与运行配置','config',{i:sub>=0?sub:s.g},'Settings')+
  row('复制实例','','duplicate',{i:sub>=0?sub:s.g},'Copy')+row('删除实例','','removeGame',{i:sub>=0?sub:s.g},'Trash2','ChevronRight','danger'))+'</section>':empty('尚未创建实例'):'')+'</div></section>';
 }
 function create(){
@@ -178,12 +189,12 @@ function nameGame(){
 }
 function config(i=s.g){
  const g=s.games[i];if(!g)return;
- pop('实例设置','<form data-form="config" data-index="'+i+'" class="stack"><label>实例名称<input name="name" required maxlength="48" value="'+esc(g.name)+'"></label><label>图标<select name="icon">'+tiles.map(t=>'<option '+(t===g.icon?'selected':'')+'>'+t+'</option>').join('')+'</select></label><label>内存 GB<input name="ram" type="number" min="1" max="32" value="'+esc(g.ram||s.settings.ram||4)+'"></label><button class="primary">保存</button></form>');
+ pop('实例设置','<form data-form="config" data-index="'+i+'" class="stack"><label>实例名称<input name="name" required maxlength="48" value="'+esc(g.name)+'"></label><label>图标<select name="icon">'+tiles.map(t=>'<option '+(t===g.icon?'selected':'')+'>'+t+'</option>').join('')+'</select></label><label>内存 GB<input name="ram" type="number" min="1" max="8" step="0.5" value="'+esc(g.ram||s.settings.ram||4)+'"></label><button class="primary">保存</button></form>');
 }
 function explore(){
  const projects=arr(s.projects);
  const versionOptions=arr(s.versions).map(v=>typeof v==='string'?v:v.name||v.id).filter(v=>typeof v==='string');
- return '<section><h1>探索</h1><p>Modrinth · 模组与兼容信息</p><form data-form="search" class="stack">'+
+ return '<section><h1>探索</h1><p>Modrinth · 模组与兼容信息</p>'+ (s.searchMessage?'<p role="status">'+esc(s.searchMessage)+'</p>':'') +'<form data-form="search" class="stack">'+
  '<div class="line"><input name="query" type="search" placeholder="搜索模组" value="'+esc(query)+'"><button class="primary">搜索</button></div>'+
  '<div class="line"><label>游戏版本<select data-explore-filter="version"><option value="">全部版本</option>'+
  [...new Set(versionOptions)].map(v=>'<option value="'+esc(v)+'" '+(filter.version===v?'selected':'')+'>'+esc(v)+'</option>').join('')+'</select></label>'+
@@ -204,30 +215,47 @@ function manageMods(i=s.g){
  pop('模组管理','<p>'+esc(g.name)+' · '+info(g)+'</p>'+group(arr(g.mods).map(m=>row(m.name,m.enabled===false?'已停用':'已启用','toggleMod',{i,name:m.name},'Blocks',m.enabled===false?'Plus':'Check')+
  btn('移除','removeMod',{i,name:m.name},'Trash2','plain')).join('')||empty('暂未安装模组','Blocks'))+btn('探索模组','go',{i:2},'Compass','primary'),'mods');
 }
-function networkImport(){pop('从网络导入','<form data-form="importPreview" class="stack"><label>清单地址<input name="url" type="url" required placeholder="https://"></label><button class="primary">读取清单</button></form>','import')}
+function networkImport(){pop('从网络导入','<form data-form="importPreview" class="stack"><label>清单地址<input name="url" type="url" required placeholder="https://" value="'+esc(s.manifestUrl||'')+'"></label><button class="primary">读取清单</button></form>','import')}
+function supportedVersion(v){
+ const m=typeof v==='string'&&/^(\d+)\.(\d+)(?:\.\d+)*$/.exec(v);
+ return !!m&&(+m[1]>26||+m[1]===26&&+m[2]>=2);
+}
 function progressLabel(j){return j.error?'失败':Number(j.p)>=100?'已完成':'进行中'}
 function downloads(tab=0){
  jobTab=tab;
  const jobs=arr(s.jobs).filter(j=>(j.error?2:Number(j.p)>=100?1:0)===tab);
  pop('下载中心',seg(['进行中','已完成','失败'],tab,'jobTab','tab')+
- (jobs.map(j=>'<div class="card stack">'+head(j.name||'任务',tag((j.p||0)+'%'))+'<div class="track"><i style="display:block;width:'+Math.max(0,Math.min(100,Number(j.p)||0))+'%"></i></div><small>'+esc(progressLabel(j))+'</small>'+(j.error?btn('重试','retry',{id:j.id},'RefreshCw','primary'):'')+'</div>').join('')||empty('暂无任务','Download')),'downloads');
+ (jobs.map(j=>'<div class="card stack">'+head(j.name||'任务',tag((j.p||0)+'%'))+'<div class="track"><i style="display:block;width:'+Math.max(0,Math.min(100,Number(j.p)||0))+'%"></i></div><small>'+esc(progressLabel(j))+' '+esc(j.speed||'')+' '+esc(j.files||'')+'</small>'+(j.error?btn('重试','retry',{id:j.id},'RefreshCw','primary'):'')+'</div>').join('')||empty('暂无任务','Download')),'downloads');
 }
-function refreshLive(){if(modal==='downloads')downloads(jobTab);else if(modal==='auth'&&s.auth)authView();
- else if(modal==='versions'&&$('versionSearch')){const q=$('versionSearch').value.toLowerCase();$('versionList').innerHTML=versionRows(arr(s.versions).filter(v=>String(typeof v==='string'?v:v.name||v.id).toLowerCase().includes(q)))}}
+function refreshLive(){
+ const y=dlg.scrollTop,focused=dlg.contains(document.activeElement)?document.activeElement?.dataset?.c:null;
+ if(modal==='downloads')downloads(jobTab);else if(modal==='auth'&&s.auth)authView();
+ else if(modal==='versions'&&$('versionSearch')){const q=$('versionSearch').value.toLowerCase();$('versionList').innerHTML=versionRows(arr(s.versions).filter(v=>String(typeof v==='string'?v:v.name||v.id).toLowerCase().includes(q)))}
+ if(dlg.open){dlg.scrollTop=y;if(focused){const target=[...dlg.querySelectorAll('[data-c]')].find(n=>n.dataset.c===focused);target?.focus({preventScroll:true})}}
+}
 function setting(i){
  const v=s.settings||{};
- const range=(label,key,min,max,fallback)=>'<label class="card">'+esc(label)+' <b>'+esc(v[key]??fallback)+'</b><input type="range" min="'+min+'" max="'+max+'" value="'+esc(v[key]??fallback)+'" data-setting="'+key+'"></label>';
- const toggle=(label,key)=>'<label class="spread card">'+esc(label)+'<input type="checkbox" data-setting="'+key+'" '+(v[key]?'checked':'')+'></label>';
+ const range=(label,key,min,max,fallback,step=1)=>'<label class="card">'+esc(label)+' <b>'+esc(v[key]??fallback)+'</b><input type="range" min="'+min+'" max="'+max+'" step="'+step+'" value="'+esc(v[key]??fallback)+'" data-setting="'+key+'"></label>';
+ const toggle=(label,key,fallback=false)=>'<label class="spread card">'+esc(label)+'<input type="checkbox" data-setting="'+key+'" '+((v[key]??fallback)?'checked':'')+'></label>';
+ const choice=(label,key,values,fallback)=>'<label class="card">'+esc(label)+'<select data-setting="'+key+'" data-string="true">'+
+ values.map(([value,name])=>'<option value="'+esc(value)+'" '+((v[key]??fallback)===value?'selected':'')+'>'+esc(name)+'</option>').join('')+'</select></label>';
  switch(i){
  case 0:return appearance(true);
  case 1:return group(arr(s.users).map((u,n)=>row(u.name,u.ms?'Microsoft 正版账户':'离线账户','selectUser',{i:n},'UserRound',n===s.u?'Check':'')+btn('移除','removeUser',{i:n},'Trash2','plain')).join('')||empty('暂无账户','User'))+addUsers();
  case 2:return '<label class="card">默认内存 GB <b>'+esc(v.ram??s.ram??4)+'</b><input type="range" min="1" max="8" step="0.5" value="'+esc(v.ram??s.ram??4)+'" data-setting="ram"></label>'+
- '<label class="card">渲染高度<select data-setting="res">'+[0,720,900,1080].map(n=>'<option value="'+n+'" '+(n===Number(v.res??s.res??0)?'selected':'')+'>'+(n?n+'p':'原生')+'</option>').join('')+'</select></label>';
- case 3:return group(row('触控布局编辑器','拖动调整键位','controls',{},'Gamepad2'))+toggle('事件输入','eventInput');
- case 4:return range('渲染距离','renderDistance',2,32,12)+range('模拟距离','simulationDistance',2,32,8)+range('最大帧率','maxFps',15,240,60)+range('界面比例','guiScale',0,6,0)+toggle('垂直同步','enableVsync')+toggle('性能采集','performanceCapture')+group(row('高级实验选项','渲染与线程设置','detail',{i:8},'SlidersHorizontal'));
- case 8:return toggle('SurfaceView 实验','surfaceViewExperiment')+toggle('核心实验','coreExperiment')+range('模组并行数','modParallel',1,8,2);
- case 5:return group(row('修复 JRE','检查并修复运行环境','repair',{},'Wrench')+row('下载与安装','查看下载任务','downloads',{},'Download'));
- case 6:return '<div class="card">Android · '+innerWidth+' × '+innerHeight+'</div>'+group(arr(s.logs).map((l,n)=>{let name=typeof l==='string'?l:l.name;return row(name,'查看日志','logRead',{name},'FileText')}).join('')||empty('暂无日志','FileText'));
+ '<label class="card">渲染高度<select data-setting="res">'+[0,720,900,1080].map(n=>'<option value="'+n+'" '+(n===Number(v.res??s.res??0)?'selected':'')+'>'+(n?n+'p':'原生')+'</option>').join('')+'</select></label>'+
+ choice('画质预设','graphicsPreset',[['fast','快速'],['fancy','精美'],['fabulous','极佳']],'fancy');
+ case 3:return group(row('触控布局编辑器','拖动调整键位','controls',{},'Gamepad2'))+toggle('事件输入','eventInput')+
+ choice('陀螺仪','gyro',[['off','关闭'],['always','始终开启'],['touch','触摸时'],['key','按键时']],'off')+
+ range('水平灵敏度','gx',0.1,3,1,0.1)+range('垂直灵敏度','gy',0.1,3,1,0.1)+
+ toggle('反转水平','invertX')+toggle('反转垂直','invertY')+toggle('自动校准','calibrate',true)+range('噪声阈值','noise',0,0.08,0.012,0.001);
+ case 4:return choice('性能配置','performanceProfile',[['balanced','均衡'],['fast','高性能'],['save','省电'],['custom','自定义'],['legacy','兼容']],'balanced')+
+ range('渲染距离','renderDistance',2,32,12)+range('模拟距离','simulationDistance',2,32,8)+range('最大帧率','maxFps',15,240,60)+range('界面比例','guiScale',0,6,0)+
+ toggle('垂直同步','enableVsync')+toggle('性能采集','performanceCapture')+toggle('性能监视','monitor')+toggle('自动内存分配','autoHeap')+
+ group(row('高级实验选项','渲染与线程设置','detail',{i:8},'SlidersHorizontal'));
+ case 8:return toggle('SurfaceView 实验','surfaceViewExperiment')+toggle('核心实验','coreExperiment')+toggle('垃圾回收日志','gcLog')+range('模组并行数','modParallel',1,8,2);
+ case 5:return group(row('修复 JRE','检查并修复运行环境','repair',{},'Wrench')+row('下载与安装','查看下载任务','downloads',{},'Download')+row('清理缓存','清除可重新下载的缓存','clearCache',{},'Trash2'));
+ case 6:return '<div class="card">Android · '+innerWidth+' × '+innerHeight+'</div>'+group(row('运行诊断','检查设备与运行环境','diagnostics',{},'Cpu'))+group(arr(s.logs).map((l,n)=>{let name=typeof l==='string'?l:l.name;return row(name,'查看日志','logRead',{name},'FileText')}).join('')||empty('暂无日志','FileText'));
  case 7:return brand+'<p>Material 3 Expressive</p><p>界面图标来自 Lucide。</p>';
  default:return '';
  }
@@ -278,7 +306,10 @@ async function perform(cmd,a={}){
   const recent=[trial,...arr(s.recent).filter(c=>c!==trial)].slice(0,6);
   if(await request('appearance',{color:trial,recent})){closePop();render()}return}
  case 'offline':offline();return;
- case 'microsoft':{const ok=await request('account.microsoft');if(ok)authView();return}
+ case 'microsoft':{
+  authBaseline={id:user()?.id,count:arr(s.users).length,expired:!!user()?.expired};authPending=true;
+  const ok=await request('account.microsoft');if(!ok){authPending=false;return}
+  if(authPending)authView();return}
  case 'browser':await request('account.browser');return;
  case 'accounts':accounts();return;
  case 'selectUser':{const u=s.users[a.i];if(u&&await request('account.select',{id:u.id})){closePop();render()}return}
@@ -297,10 +328,18 @@ async function perform(cmd,a={}){
  case 'removeGame':{const g=s.games[a.i];if(g)confirmBox('删除实例？',g.name,'confirmRemoveGame',{id:g.id});return}
  case 'confirmRemoveGame':if(await request('game.remove',a)){closePop();sub=-1;render()}return;
  case 'launch':return perform('launchGame',{id:game()?.id});
- case 'launchGame':if(a.id!=null)await request('game.launch',{id:a.id,snapshot:snapshot()});return;
+ case 'installGame':if(a.id!=null)await request('game.install',{id:a.id});return;
+ case 'launchGame':{
+  if(a.id==null)return;
+  const g=arr(s.games).find(x=>x.id===a.id);
+  if(g&&!supportedVersion(g.version)){
+   pop('版本不受支持','<p>ZCL 使用 Vulkan，仅支持 Minecraft 26.2 及以上版本。</p>'+btn('关闭','close',{},'','primary'),'warning');return
+  }
+  if(g?.ready===false){await request('game.install',{id:a.id});return}
+  await request('game.launch',{id:a.id,snapshot:snapshot()});return}
  case 'downloads':downloads(a.tab||0);return;
  case 'jobTab':downloads(a.value);return;
- case 'retry':await request('downloads.retry',a);return;
+ case 'retry':await request('downloads.retry',{id:a.id});return;
  case 'manageMods':manageMods(a.i??s.g);return;
  case 'showMod':modPane(a.i);return;
  case 'installMod':{const g=s.games[a.i];if(g&&await request('mod.install',{id:g.id,projectId:a.projectId}))downloads();return}
@@ -309,6 +348,13 @@ async function perform(cmd,a={}){
  case 'confirmRemoveMod':if(await request('mod.remove',{id:a.id,name:a.name})){manageMods(a.i);render()}return;
  case 'controls':await request('controls.open');return;
  case 'repair':await request('runtime.repair');return;
+ case 'clearCache':confirmBox('清理缓存？','缓存可在需要时重新下载。','confirmClearCache',{});return;
+ case 'confirmClearCache':if(await request('cache.clear')){closePop();render()}return;
+ case 'diagnostics':{
+  const result=await request('diagnostics.run');if(result){
+   const report=result.text??result.report??s.socReport??'';
+   pop('运行诊断','<pre>'+esc(typeof report==='string'?report:JSON.stringify(report,null,2))+'</pre>','diagnostics');
+  }return}
  case 'logRead':{const data=await request('logs.read',a);if(data)pop(a.name,'<pre>'+esc(data.text||'')+'</pre>'+btn('导出','logExport',a,'Download','primary'),'log');return}
  case 'logExport':await request('logs.export',a);return;
  }
@@ -329,7 +375,7 @@ document.addEventListener('change',e=>{
   filter={...filter,[el.dataset.exploreFilter]:el.value};searchMods();return
  }
  if(!el.dataset.setting)return;
- const value=el.type==='checkbox'?el.checked:Number(el.value);
+ const value=el.type==='checkbox'?el.checked:el.dataset.string?el.value:Number(el.value);
  request('settings.save',{key:el.dataset.setting,value}).then(ok=>{if(ok&& !dlg.open)render()});
 });
 document.addEventListener('submit',async e=>{
