@@ -5,7 +5,43 @@ const colors=['#397A4A','#008673','#727A35','#C66A20','#A87500','#B7455D','#8963
 const names=['森林绿','薄荷青','橄榄绿','暖橙','琥珀黄','玫瑰红','胡桃棕','石墨灰'];
 const tabs=['首页','游戏库','探索','设置'],categories=['外观与布局','账户管理','游戏设置','操作与控制','性能设置','存储与维护','日志与诊断','关于'];
 const loaders=['原版','Fabric','Forge','NeoForge'],tiles=['Trees','Mountain','Flower','Box','Leaf','Sun'];
-let s=null,page=0,sub=-1,modal='',draft={},query='',filter=0,chosen=null,jobTab=0,trial='',keyDraft=[],keySize=48;
+let s=null,page=0,sub=-1,modal='',draft={},query='',filter={version:'',loader:''},chosen=null,jobTab=0,trial='';
+let restored=false;
+function plainText(value,max=120){
+ if(typeof value!=='string'||/[:\/]|@/.test(value))return '';
+ return value.slice(0,max);
+}
+function safeFilter(value){
+ return {version:plainText(value?.version,48),loader:loaders.includes(value?.loader)?value.loader:''};
+}
+function snapshot(){
+ return {page,sub,query:plainText(query),filter:safeFilter(filter),scroll:Math.max(0,Math.round(scrollY)),
+  draft:{name:plainText(draft.name,48),version:plainText(draft.version,48),
+   loader:loaders.includes(draft.loader)?draft.loader:'原版',icon:tiles.includes(draft.icon)?draft.icon:'Box'}};
+}
+function restore(value){
+ if(restored)return;restored=true;
+ if(!value||typeof value!=='object')return;
+ page=Number.isInteger(value.page)&&value.page>=0&&value.page<4?value.page:0;
+ sub=Number.isInteger(value.sub)&&value.sub>=-1&&value.sub<=8?value.sub:-1;
+ query=plainText(value.query);filter=safeFilter(value.filter);
+ const d=value.draft||{};draft={name:plainText(d.name,48),version:plainText(d.version,48),
+  loader:loaders.includes(d.loader)?d.loader:'原版',icon:tiles.includes(d.icon)?d.icon:'Box'};
+ const y=Number(value.scroll);if(Number.isFinite(y)&&y>0)requestAnimationFrame(()=>scrollTo(0,y));
+}
+function renderWithFocus(){
+ const el=document.activeElement;
+ const key=el&&app.contains(el)?{id:el.id,name:el.name,form:el.form?.dataset.form,
+  start:el.selectionStart,end:el.selectionEnd,value:el.value}:null;
+ render();
+ if(key){
+  const target=[...app.querySelectorAll('input,select,textarea')].find(n=>
+   key.id?n.id===key.id:!!key.name&&n.name===key.name&&n.form?.dataset.form===key.form);
+  if(target){target.value=key.value;target.focus({preventScroll:true});
+   if(key.start!=null&&target.setSelectionRange)try{target.setSelectionRange(key.start,key.end)}catch{}}
+ }
+ if(modal==='picker'&&trial)theme(trial);
+}
 let seq=0;const pending=new Map();
 function toast(t){const el=$('toast');el.textContent=t;(dlg.open?dlg:document.body).append(el);clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.textContent='',2800)}
 function request(action,args={}){
@@ -15,7 +51,12 @@ function request(action,args={}){
 }
 function receive(event){
  let msg;try{msg=typeof event.data==='string'?JSON.parse(event.data):event.data}catch{return}
- if(msg?.type==='state'&&msg.data){const first=!s;s=msg.data;normalize();if(first||!dlg.open)render();else refreshLive();return}
+ if(msg?.type==='state'&&msg.data){
+  const first=!s;s=msg.data;normalize();
+  if(first){restore(s.snapshot);renderWithFocus()}
+  else {renderWithFocus();if(dlg.open)refreshLive()}
+  return
+ }
  if(msg?.type==='result'){
   const resolve=pending.get(String(msg.id));if(resolve){pending.delete(String(msg.id));resolve(msg.ok===false?null:msg.data??true)}
   if(msg.ok===false)toast(msg.error||'操作失败');
@@ -66,7 +107,7 @@ function render(){
 function shell(){
  return '<div class="shell"><nav class="rail">'+tabs.map((t,i)=>btn('<span>'+I(['Home','Library','Compass','Settings'][i])+'</span>'+t,'go',{i},' ',page===i?'sel':'')).join('')+'</nav><header>'+brand+'<div class="line">'+iconBtn('Download','downloads',{},'下载中心')+'</div></header><main>'+[home,library,explore,settings][page]()+'</main></div>';
 }
-function go(i){closePop();page=i;sub=-1;query='';filter=0;chosen=null;render();scrollTo(0,0)}
+function go(i){closePop();page=i;sub=-1;query='';filter={version:'',loader:''};chosen=null;render();scrollTo(0,0)}
 async function step(n){closePop();const ok=await request('step',{step:n});if(ok){if(s)s.step=n;page=0;render();scrollTo(0,0)}}
 function intro(){
  const n=Math.max(0,Math.min(4,Number(s.step)||0));
@@ -141,8 +182,17 @@ function config(i=s.g){
 }
 function explore(){
  const projects=arr(s.projects);
- return '<section><h1>探索</h1><p>Modrinth · 模组与兼容信息</p><form data-form="search" class="line"><input name="query" type="search" placeholder="搜索模组" value="'+esc(query)+'"><button class="primary">搜索</button></form>'+
+ const versionOptions=arr(s.versions).map(v=>typeof v==='string'?v:v.name||v.id).filter(v=>typeof v==='string');
+ return '<section><h1>探索</h1><p>Modrinth · 模组与兼容信息</p><form data-form="search" class="stack">'+
+ '<div class="line"><input name="query" type="search" placeholder="搜索模组" value="'+esc(query)+'"><button class="primary">搜索</button></div>'+
+ '<div class="line"><label>游戏版本<select data-explore-filter="version"><option value="">全部版本</option>'+
+ [...new Set(versionOptions)].map(v=>'<option value="'+esc(v)+'" '+(filter.version===v?'selected':'')+'>'+esc(v)+'</option>').join('')+'</select></label>'+
+ '<label>加载器<select data-explore-filter="loader"><option value="">全部加载器</option>'+
+ loaders.slice(1).map(v=>'<option value="'+esc(v)+'" '+(filter.loader===v?'selected':'')+'>'+esc(v)+'</option>').join('')+'</select></label></div></form>'+
  group(projects.map((m,i)=>row(m.name,m.description||'','showMod',{i},m.icon&&I(m.icon)!==''?m.icon:'Blocks')).join('')||empty('暂无搜索结果','Compass'))+'</section>';
+}
+function searchMods(){
+ return request('mods.search',{query,...(filter.version?{version:filter.version}:{}),...(filter.loader?{loader:filter.loader}:{})});
 }
 function modPane(i){
  const m=s.projects[i];if(!m)return;
@@ -214,7 +264,7 @@ function paint(){
 async function perform(cmd,a={}){
  switch(cmd){
  case 'close':closePop();return;
- case 'go':go(a.i);if(a.i===2)await request('mods.search',{query:''});return;
+ case 'go':go(a.i);if(a.i===2)await searchMods();return;
  case 'step':return step(a.n);
  case 'back':return back();
  case 'detail':sub=a.i;render();scrollTo(0,0);return;
@@ -247,7 +297,7 @@ async function perform(cmd,a={}){
  case 'removeGame':{const g=s.games[a.i];if(g)confirmBox('删除实例？',g.name,'confirmRemoveGame',{id:g.id});return}
  case 'confirmRemoveGame':if(await request('game.remove',a)){closePop();sub=-1;render()}return;
  case 'launch':return perform('launchGame',{id:game()?.id});
- case 'launchGame':if(a.id!=null)await request('game.launch',a);return;
+ case 'launchGame':if(a.id!=null)await request('game.launch',{id:a.id,snapshot:snapshot()});return;
  case 'downloads':downloads(a.tab||0);return;
  case 'jobTab':downloads(a.value);return;
  case 'retry':await request('downloads.retry',a);return;
@@ -270,10 +320,15 @@ document.addEventListener('click',e=>{
 document.addEventListener('input',e=>{
  const el=e.target;
  if(el.id==='versionSearch'){const q=el.value.toLowerCase();$('versionList').innerHTML=versionRows(arr(s.versions).filter(v=>String(typeof v==='string'?v:v.name||v.id).toLowerCase().includes(q)))}
+ if(el.name==='query'&&el.form?.dataset.form==='search')query=el.value;
  if(el.dataset.setting&&el.type==='range')el.previousElementSibling.textContent=el.value;
 });
 document.addEventListener('change',e=>{
- const el=e.target;if(!el.dataset.setting)return;
+ const el=e.target;
+ if(el.dataset.exploreFilter&&['version','loader'].includes(el.dataset.exploreFilter)){
+  filter={...filter,[el.dataset.exploreFilter]:el.value};searchMods();return
+ }
+ if(!el.dataset.setting)return;
  const value=el.type==='checkbox'?el.checked:Number(el.value);
  request('settings.save',{key:el.dataset.setting,value}).then(ok=>{if(ok&& !dlg.open)render()});
 });
@@ -286,7 +341,7 @@ document.addEventListener('submit',async e=>{
   if(await request('game.create',{...draft,...data})){closePop();if(s.step===3)await step(4);else render()}break}
  case 'config':{
   const g=s.games[Number(f.dataset.index)];if(g&&await request('game.update',{id:g.id,patch:{...data,ram:Number(data.ram)}})){closePop();render()}break}
- case 'search':query=data.query;await request('mods.search',{query});render();break;
+ case 'search':query=data.query;await searchMods();renderWithFocus();break;
  case 'importPreview':{
   const preview=await request('import.preview',{url:data.url});if(!preview)return;
   const p=preview;pop('导入预览','<p>'+esc(p.name)+' · '+esc(p.version)+' · '+esc(p.loader)+'</p><p>'+esc(p.count)+' 个模组</p>'+btn('确认导入','importConfirm',{url:data.url},'Download','primary'),'import');break}
@@ -303,14 +358,5 @@ function back(){
 window.zclBack=back;
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!dlg.open&&back())e.preventDefault()});
 window.addEventListener('resize',()=>{if(s&&!document.activeElement?.matches('input,select,textarea'))render()});
-try{
- const saved=JSON.parse(sessionStorage.getItem('zcl.navigation')||'null');
- if(saved&&Number.isInteger(saved.page)&&saved.page>=0&&saved.page<4){page=saved.page;sub=Number.isInteger(saved.sub)?saved.sub:-1}
-}catch{}
-const originalRender=render;
-render=function(){
- originalRender();
- try{sessionStorage.setItem('zcl.navigation',JSON.stringify({page,sub}))}catch{}
-};
 dlg.addEventListener('close',()=>{if(s)render()});
 render();request('ready');
