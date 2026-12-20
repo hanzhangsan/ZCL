@@ -47,12 +47,30 @@ internal class NativeCommands(
     private suspend fun set(values:Map<String,String>){
         prefs=store.edit { data->values.forEach { (k,v)->data[stringPreferencesKey(k)]=v } }
     }
+    private var readyIds by mutableStateOf(emptySet<String>())
+    suspend fun watchCatalog(){
+        snapshotFlow { Triple(l.instances,l.activeInstanceId,l.downloadRunning||l.modImportRunning) }.collectLatest { (games,current,_)->
+            readyIds=withContext(Dispatchers.IO){
+                games.filter { it.id!=current }.mapNotNull { g->
+                    ensureActive()
+                    try{ if(!g.installPending.exists()&&readInstallState(g).runtimeReady)g.id else null }
+                    catch(e:CancellationException){throw e}
+                    catch(_:Exception){null}
+                }.toSet()
+            }
+        }
+    }
+    fun shed(){
+        preview=null
+        readyIds=emptySet()
+        l.suspendLauncherWork()
+    }
     fun state():JSONObject{
         val jobs=JSONArray()
         fun job(id:String,name:String,running:Boolean,p:DownloadProgress?,error:String,done:Boolean=false){
             if(!running&&p==null&&error.isEmpty()&&!done)return
             val percent=if(!running&&error.isEmpty())100 else ((p?.fraction?:0f)*100).toInt().coerceIn(0,99)
-            jobs.put(obj("id" to id,"name" to name,"instanceId" to l.activeInstanceId,"p" to percent,
+            jobs.put(obj("id" to id,"name" to name,"instanceId" to l.transferInstanceId(),"p" to percent,
                 "error" to error,"speed" to (humanBytes(p?.bytesPerSecond?:0L)+"/s"),
                 "files" to (p?.let { "${it.doneFiles} / ${it.totalFiles}" }?:"")))
         }
@@ -65,7 +83,7 @@ internal class NativeCommands(
             val current=l.install.instanceId==g.id
             val mods=if(current)l.install.mods.map {obj("name" to it.name.removeSuffix(".disabled"),"enabled" to !it.name.endsWith(".disabled"))} else emptyList()
             obj("id" to g.id,"name" to g.name,"version" to g.versionId,"loader" to label(g.loaderKind),
-                "ready" to (current&&l.install.runtimeReady),"icon" to icons.getOrElse(l.instanceIcon(g.id)){"Trees"},
+                "ready" to (if(current)l.install.runtimeReady else g.id in readyIds),"icon" to icons.getOrElse(l.instanceIcon(g.id)){"Trees"},
                 "ram" to l.instanceMemory(g.id)/1024.0,"res" to l.instanceHeight(g.id),"mods" to array(mods))
         }
         val options=obj("ram" to l.memoryMb/1024.0,"res" to l.renderHeight,"eventInput" to l.eventInput,
@@ -145,7 +163,16 @@ internal class NativeCommands(
                 check(l.createAndDownload(name,a.getString("version"),loader(a.getString("loader")),icon(a))){"无法创建实例，请检查版本与当前任务"}
             }
             "game.install"->{active();l.startDownload()}
-            "game.select"->l.selectInstance(instance().id)
+            "game.select"->{
+                instance()
+                if(l.activeInstanceId!=id){
+                    check(!l.instanceBusy&&!l.downloadRunning&&!l.modInstallRunning&&!l.modImportRunning){"请从游戏库直接启动已安装的实例"}
+                    l.selectInstance(id)
+                    withTimeoutOrNull(10000){snapshotFlow{l.instanceBusy}.first{!it}}
+                    check(l.activeInstanceId==id){l.operationError.ifBlank{"无法切换实例"}}
+                }
+                true
+            }
             "game.duplicate"->l.duplicateInstance(instance().id)
             "game.remove"->l.deleteInstance(instance().id)
             "game.update"->{

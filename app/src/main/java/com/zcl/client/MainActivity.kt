@@ -40,8 +40,12 @@ class MainActivity:ComponentActivity(){
             if(token.isBlank()||intent.getStringExtra("zclSession")!=token)return
             alive=true
             if(intent.action=="com.zcl.client.GAME_READY"){
-                gameReady=true
-                observer?.cancel()
+                if(!gameReady){
+                    gameReady=true
+                    observer?.cancel()
+                    completed.clear()
+                    bridge.shed()
+                }
                 val target=ui
                 if(target==null||!target.binder.isBinderAlive)send("UI_RELEASED")
                 else target.deliver(RELEASE)
@@ -81,9 +85,17 @@ class MainActivity:ComponentActivity(){
             observer?.cancel()
             observer=lifecycleScope.launch {
                 bridge.initialize()
+                launch { bridge.watchCatalog() }
                 snapshotFlow { if(!launcher.accountsLoaded)null else bridge.state().toString() }
                     .filterNotNull().conflate().collect { json->
-                        if(ui?.binder==peer.binder)peer.deliver(DATA,json)
+                        if(ui?.binder==peer.binder){
+                            var start=0
+                            while(json.length-start>48000){
+                                if(!peer.deliver(CHUNK,json.substring(start,start+48000)))return@collect
+                                start+=48000
+                            }
+                            peer.deliver(DATA,json.substring(start))
+                        }
                         delay(120)
                     }
             }
@@ -142,9 +154,9 @@ class MainActivity:ComponentActivity(){
     }
     override fun onCreate(saved:Bundle?){
         super.onCreate(saved)
-        registerReceiver(receiver,IntentFilter().apply {
+        androidx.core.content.ContextCompat.registerReceiver(this,receiver,IntentFilter().apply {
             addAction("com.zcl.client.GAME_READY");addAction("com.zcl.client.GAME_ALIVE")
-        },Context.RECEIVER_NOT_EXPORTED)
+        },androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
         token=session.getString("token","").orEmpty()
         if(token.isEmpty()){launcher.restoreGameRequest(null);showUi();return}
         launcher.restoreGameRequest(Bundle().apply{

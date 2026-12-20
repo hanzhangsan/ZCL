@@ -363,6 +363,18 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
         }
     }
 
+    fun transferInstanceId():String = savedTransfer()?.optString("instanceId")?.takeIf{it.isNotBlank()} ?: activeInstanceId
+
+    /** No catalog reads, network searches or log tails while the game has the screen. */
+    fun suspendLauncherWork(){
+        scan?.cancel()
+        logJob?.cancel()
+        logText=""
+        if(modSearchJob?.isActive==true||!modInstallRunning)resetModSearch()
+        socReport=""
+        install=defaultInstallState(activeInstance,app.filesDir)
+    }
+
     fun refresh() {
         scan?.cancel()
         val instance = activeInstance

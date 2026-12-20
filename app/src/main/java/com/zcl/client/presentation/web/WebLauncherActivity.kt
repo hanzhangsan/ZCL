@@ -24,7 +24,7 @@ internal const val RELEASE=4
 internal const val EDIT=5
 internal const val EXIT=6
 internal const val EXPORT=7
-internal const val BACKGROUND=8
+internal const val CHUNK=8
 internal const val OPEN_URI=9
 internal fun Messenger.deliver(code:Int,payload:String="",callback:Messenger?=null):Boolean =
     try {
@@ -37,6 +37,7 @@ internal fun Messenger.deliver(code:Int,payload:String="",callback:Messenger?=nu
 
 class WebLauncherActivity : Activity() {
     private var page:WebView?=null
+    private val packet=StringBuilder()
     private var channel:JavaScriptReplyProxy?=null
     private lateinit var host:Messenger
     private var exportText=""
@@ -45,7 +46,15 @@ class WebLauncherActivity : Activity() {
         if(msg.sendingUid!=Process.myUid()) return@Handler true
         val body=msg.data.getString("json").orEmpty()
         when(msg.what){
-            DATA->channel?.postMessage(body)
+            CHUNK->packet.append(body)
+            DATA->{
+                if(packet.isEmpty())channel?.postMessage(body)
+                else {
+                    channel?.postMessage(packet.append(body).toString())
+                    packet.clear()
+                    packet.trimToSize()
+                }
+            }
             RELEASE->{
                 released=true
                 teardown()
@@ -112,6 +121,7 @@ class WebLauncherActivity : Activity() {
         val assets=WebViewAssetLoader.Builder().addPathHandler("/launcher/",WebViewAssetLoader.AssetsPathHandler(this)).build()
         val web=WebView(this)
         page=web
+        web.setBackgroundColor(android.graphics.Color.rgb(243,247,243))
         web.settings.apply {
             javaScriptEnabled=true;domStorageEnabled=true;allowFileAccess=false;allowContentAccess=false
             mixedContentMode=WebSettings.MIXED_CONTENT_NEVER_ALLOW
@@ -140,6 +150,12 @@ class WebLauncherActivity : Activity() {
                     host.deliver(COMMAND,json,events)
                 }
             }
+        }
+        window.setDecorFitsSystemWindows(false)
+        web.setOnApplyWindowInsetsListener { view,insets->
+            val safe=insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
+            view.setPadding(safe.left,safe.top,safe.right,safe.bottom)
+            insets
         }
         setContentView(web)
         web.loadUrl("$ORIGIN/launcher/index.html")
