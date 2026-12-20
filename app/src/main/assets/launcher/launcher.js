@@ -72,9 +72,30 @@ function request(action,args={}){
 // A state update between pointerdown and click must not detach the target.
 const activePointers=new Set();
 let redrawPending=false;
+// Preserve scroll, focus and gesture targets while only transfer counters change.
+let renderedState='';
+function structure(){
+ return JSON.stringify({...s,jobs:arr(s.jobs).map(({p,speed,files,...job})=>({...job,done:Number(p)>=100}))});
+}
+function updateProgress(){
+ const current=arr(s.jobs).find(j=>j.id==='game'&&j.instanceId===game()?.id);
+ const label=app.querySelector('[data-install-progress]');
+ if(label&&current)label.textContent='安装中 · '+current.p+'%';
+ if(modal!=='downloads'||!dlg.open)return;
+ const jobs=arr(s.jobs).filter(j=>(j.error?2:Number(j.p)>=100?1:0)===jobTab);
+ dlg.querySelectorAll('[data-transfer]').forEach((row,i)=>{
+  const j=jobs[i];if(!j)return;
+  row.querySelector('.tag').textContent=(j.p||0)+'%';
+  row.querySelector('.track i').style.width=Math.max(0,Math.min(100,Number(j.p)||0))+'%';
+  row.querySelector('small').textContent=[progressLabel(j),j.speed,j.files].join(' ');
+ });
+}
 function redrawState(){
  if(activePointers.size){redrawPending=true;return}
  redrawPending=false;
+ const next=structure();
+ if(next===renderedState){updateProgress();return}
+ renderedState=next;
  renderWithFocus();
  if(dlg.open)refreshLive();
 }
@@ -100,7 +121,7 @@ function receive(event){
     (authBaseline.expired&&!u.expired)||['success','complete','completed','authorized'].includes(status));
    if(completed){authPending=false;if(modal==='auth')closePop();if(s.step===2)step(3)}
   }
-  if(first){restore(s.snapshot);renderWithFocus()}
+  if(first){restore(s.snapshot);renderedState=structure();renderWithFocus()}
   else redrawState();
   return
  }
@@ -228,7 +249,7 @@ function confirmBox(title,description,cmd,args){pop(title,'<p>'+esc(description)
 function info(g){return esc(g.version)+' · '+esc(g.loader)}
 function home(){
  const g=game(),j=arr(s.jobs).find(j=>j.instanceId===g?.id&&j.id==='game'&&Number(j.p)<100);
- return '<div class="home"><div class="card hero">'+scene+'<section>'+(g?'<div class="spread"><div class="grow"><h2>'+esc(g.name)+'</h2><p>'+info(g)+'</p></div>'+iconBtn('ChevronDown','switchGame',{},'切换实例')+'</div>'+'<div><span class="tag">'+I(j?'Download':'CircleCheck')+esc(j?j.error?'安装失败':'安装中 · '+j.p+'%':'准备就绪')+'</span></div>'+btn(j?j.error?'继续安装':'查看进度':g.ready===false?'安装游戏':'启动游戏',j?'downloads':'launch',j?{tab:j.error?2:0}:{},j||g.ready===false?'Download':'Play','primary large'):
+ return '<div class="home"><div class="card hero">'+scene+'<section>'+(g?'<div class="spread"><div class="grow"><h2>'+esc(g.name)+'</h2><p>'+info(g)+'</p></div>'+iconBtn('ChevronDown','switchGame',{},'切换实例')+'</div>'+'<div><span class="tag">'+I(j?'Download':'CircleCheck')+(j&&!j.error?'<span data-install-progress>安装中 · '+esc(j.p)+'%</span>':j?'安装失败':g.ready===false?'待安装':'准备就绪')+'</span></div>'+btn(j?j.error?'继续安装':'查看进度':g.ready===false?'安装游戏':'启动游戏',j?'downloads':'launch',j?{tab:j.error?2:0}:{},j||g.ready===false?'Download':'Play','primary large'):
  '<h2>创建你的第一个实例</h2><p>选择游戏版本，开始新的旅程。</p>'+btn('创建第一个实例','create',{},'Plus','primary large'))+'</section></div><aside class="stack">'+(user()?account():addUsers())+'<div class="group quick">'+(g?row('模组管理',arr(g.mods).length+' 个已安装','manageMods',{},'Blocks')+row('实例设置','名称与运行配置','config',{},'Settings'):row('探索模组','浏览 Modrinth','go',{i:2},'Compass'))+'</div>'+btn('切换或添加实例','switchGame',{},'Library','plain')+'</aside></div>';
 }
 function gameList(cmd='selectGame',filtered=false){
@@ -280,11 +301,20 @@ function versionRows(vs){
  return [...groups].map(([k,values])=>'<div class="versionSection" data-series="'+esc(k)+'">'+esc(k)+'</div>'+group(values.map(v=>row(v,'','chooseVersion',{version:v},'Box')).join(''))).join('')+
  (vs.length>versionLimit?btn('加载更多','versionMore',{},'ChevronDown','plain'):'')||empty('暂无版本');
 }
+function chooseLoader(){
+ pop('选择加载器','<p>Minecraft '+esc(draft.version)+'</p>'+
+ group(loaders.map((v,i)=>row(v,['无模组加载器','轻量模组支持','Forge 模组生态','NeoForge 模组生态'][i],'pickLoader',{loader:v},'Layers',v===draft.loader?'Check':'ChevronRight')).join(''))+
+ btn('上一步','versions',{},'ArrowLeft','plain'),'createLoader');
+}
 function nameGame(){
- pop('创建游戏实例','<form data-form="create" class="stack"><p>Minecraft '+esc(draft.version)+'</p>'+
- menuField('加载器','loader',loaders.map(v=>[v,v]),draft.loader)+
+ pop('名称与图标','<form data-form="createName" class="stack"><p>Minecraft '+esc(draft.version)+' · '+esc(draft.loader)+'</p>'+
  '<label>实例名称<input name="name" maxlength="48" required value="'+esc(draft.name)+'" placeholder="我的生存世界"></label>'+
- menuField('图标','icon',tiles.map(v=>[v,v]),draft.icon)+'<button class="primary">创建实例</button></form>');
+ menuField('图标','icon',tiles.map(v=>[v,v]),draft.icon)+
+ '<button class="primary">下一步</button></form>'+btn('上一步','chooseLoader',{},'ArrowLeft','plain'),'createName');
+}
+function confirmGame(){
+ pop('确认安装','<div class="card stack">'+tile(draft.icon)+'<h2>'+esc(draft.name)+'</h2><p>Minecraft '+esc(draft.version)+' · '+esc(draft.loader)+'</p></div>'+
+ btn('确认安装','confirmGame',{},'Download','primary')+btn('上一步','nameGame',{},'ArrowLeft','plain'),'createConfirm');
 }
 function config(i=s.g){
  const g=s.games[i];if(!g)return;
@@ -304,10 +334,23 @@ function explore(){
 function searchMods(){
  return request('mods.search',{query,...(filter.version?{version:filter.version}:{}),...(filter.loader?{loader:filter.loader}:{})});
 }
+function modTargetStatus(m,g){
+ const installed=arr(g.mods).some(x=>x&&(x.projectId===m.id||x.id===m.id||x.name===m.name));
+ if(installed)return '已安装';
+ const pending=arr(s.jobs).some(j=>j&&Number(j.p)<100&&!j.error&&j.id===g.id);
+ if(pending)return '请先完成下载';
+ const knownLoader=loaders.find(v=>v.toLowerCase()===String(m.loader||'').toLowerCase());
+ if(knownLoader&&g.loader!==knownLoader)return '加载器不兼容';
+ return '';
+}
 function modPane(i){
  const m=s.projects[i];if(!m)return;
- pop(m.name,tile(m.icon||'Blocks')+'<p>'+esc(m.description)+'</p>'+tag((m.loader||'')+' · '+(m.version||''))+'<h3>选择安装目标</h3>'+
- group(arr(s.games).map((g,n)=>row(g.name,g.version+' · '+g.loader,'installMod',{i:n,projectId:m.id},'Box','Download')).join('')||empty('请先创建实例')),'mod');
+ pop(m.name,tile(m.icon||'Blocks')+'<p>'+esc(m.description)+'</p>'+tag([m.loader,m.version].filter(Boolean).join(' · '))+'<h3>选择安装目标</h3>'+
+ group(arr(s.games).map((g,n)=>{
+  const status=modTargetStatus(m,g);
+  return row(g.name,g.version+' · '+g.loader+' · '+(status||'点击安装'),status?'modStatus':'installMod',{i:n,projectId:m.id,status},'Box',status?'Info':'Download');
+ }).join('')||empty('请先创建实例'))+
+ (!arr(s.games).length?btn('先创建实例','create',{},'Plus','primary'):''),'mod');
 }
 function manageMods(i=s.g){
  const g=s.games[i];if(!g)return;
@@ -324,11 +367,11 @@ function downloads(tab=0){
  jobTab=tab;
  const jobs=arr(s.jobs).filter(j=>(j.error?2:Number(j.p)>=100?1:0)===tab);
  pop('下载中心',seg(['进行中','已完成','失败'],tab,'jobTab','tab')+
- (jobs.map(j=>'<div class="card stack">'+head(j.name||'任务',tag((j.p||0)+'%'))+'<div class="track"><i style="display:block;width:'+Math.max(0,Math.min(100,Number(j.p)||0))+'%"></i></div><small>'+esc(progressLabel(j))+' '+esc(j.speed||'')+' '+esc(j.files||'')+'</small>'+(j.error?btn('重试','retry',{id:j.id},'RefreshCw','primary'):'')+'</div>').join('')||empty('暂无任务','Download')),'downloads');
+ (jobs.map(j=>'<div data-transfer class="card stack">'+head(j.name||'任务',tag((j.p||0)+'%'))+'<div class="track"><i style="display:block;width:'+Math.max(0,Math.min(100,Number(j.p)||0))+'%"></i></div><small>'+esc(progressLabel(j))+' '+esc(j.speed||'')+' '+esc(j.files||'')+'</small>'+(j.error?btn('重试','retry',{id:j.id},'RefreshCw','primary'):'')+'</div>').join('')||empty('暂无任务','Download')),'downloads');
 }
 function refreshLive(){
  const y=dlg.scrollTop,focused=dlg.contains(document.activeElement)?document.activeElement?.dataset?.c:null;
- if(modal==='downloads')downloads(jobTab);else if(modal==='mods')manageMods(s.g);else if(modal==='auth'&&s.auth)authView();
+ if(modal==='appearance')pop('外观与布局',appearance(true),'appearance');else if(modal==='downloads')downloads(jobTab);else if(modal==='mods')manageMods(s.g);else if(modal==='auth'&&s.auth)authView();
  else if(modal==='versions'&&$('versionSearch')){
   const list=$('versionList'),top=list.scrollTop;drawVersions();list.scrollTop=top;
   const jump=$('seriesJump'),signature=JSON.stringify([...new Set(versionNames().map(seriesOf))]);
@@ -399,8 +442,8 @@ async function perform(cmd,a={}){
  case 'step':return step(a.n);
  case 'back':return back();
  case 'detail':sub=a.i;render();scrollTo(0,0);return;
- case 'appearance':{const ok=await request('appearance',{[a.key]:a.value});if(ok){render();if(modal==='appearance')pop('外观与布局',appearance(true),'appearance')}return}
- case 'color':{const ok=await request('appearance',{color:a.color});if(ok){render();if(modal==='appearance')pop('外观与布局',appearance(true),'appearance')}return}
+ case 'appearance':await request('appearance',{[a.key]:a.value});return;
+ case 'color':await request('appearance',{color:a.color});return;
  case 'resetTheme':{const ok=await request('appearance',{color:colors[0],mode:0});if(ok){render();if(modal==='appearance')pop('外观与布局',appearance(true),'appearance')}return}
  case 'picker':picker();return;
  case 'pickRecent':fromHex(a.color);return;
@@ -421,7 +464,12 @@ async function perform(cmd,a={}){
  case 'create':create();return;
  case 'recommend':{const ok=await request('game.create',{name:'我的生存世界',version:'26.3',loader:'Fabric',icon:'Trees'});if(ok){closePop();if(s.step===3)await step(4);else render()}return}
  case 'versionMore':versionLimit+=30;drawVersions();return;
- case 'chooseVersion':draft.version=a.version;nameGame();return;
+ case 'chooseVersion':draft.version=a.version;chooseLoader();return;
+ case 'versions':versions();return;
+ case 'chooseLoader':chooseLoader();return;
+ case 'pickLoader':draft.loader=a.loader;nameGame();return;
+ case 'nameGame':nameGame();return;
+ case 'confirmGame':if(await request('game.create',draft)){closePop();if(s.step===3)await step(4);else render()}return;
  case 'networkImport':networkImport();return;
  case 'importConfirm':if(await request('import',a)){closePop();render()}return;
  case 'switchGame':switchGame();return;
@@ -446,6 +494,7 @@ async function perform(cmd,a={}){
  case 'retry':await request('downloads.retry',{id:a.id});return;
  case 'manageMods':{const i=a.i??s.g;if(await ensureSelected(i))manageMods(i);return;}
  case 'showMod':modPane(a.i);return;
+ case 'modStatus':toast(a.status);return;
  case 'installMod':{const id=s.games[a.i]?.id;
   if(id!=null&&await ensureSelected(a.i)&&await request('mod.install',{id,projectId:a.projectId}))downloads();return}
  case 'toggleMod':{const g=s.games[a.i];if(g&&await request('mod.toggle',{id:g.id,name:a.name})){manageMods(a.i);render()}return}
@@ -491,8 +540,9 @@ document.addEventListener('submit',async e=>{
  const data=Object.fromEntries(new FormData(f));
  switch(f.dataset.form){
  case 'offline':if(await request('account.offline',{name:data.name})){closePop();if(s.step===2)await step(3);else render()}break;
- case 'create':{
-  if(await request('game.create',{...draft,...data})){closePop();if(s.step===3)await step(4);else render()}break}
+ case 'createName':{
+  if(!data.name.trim()){toast('请输入实例名称');break}
+  draft.name=data.name.trim();draft.icon=tiles.includes(data.icon)?data.icon:draft.icon;confirmGame();break}
  case 'config':{
   const g=s.games[Number(f.dataset.index)];if(g&&await request('game.update',{id:g.id,patch:{...data,ram:Number(data.ram)}})){closePop();render()}break}
  case 'search':clearTimeout(searchTimer);query=data.query;await searchMods();renderWithFocus();break;
