@@ -233,11 +233,33 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
     }
 
     fun selectInstance(id: String) {
-        if (id == activeInstanceId || (modrinthRunning && modSearchJob?.isActive != true)) return
+        selectInstanceThen(id) {}
+    }
+
+    fun selectInstanceThen(id: String, done: () -> Unit) {
+        if (instances.none { it.id == id }) return
+        if (id == activeInstanceId) {
+            done()
+            return
+        }
+        if (modrinthRunning && modSearchJob?.isActive != true) return
         changeInstances("切换实例", onSuccess = {
-            resetModSearch()
-            refresh()
+            if (activeInstanceId == id) {
+                resetModSearch()
+                refresh()
+                done()
+            }
         }) { instanceStore.setActive(id) }
+    }
+
+    fun instanceMemory(id: String): Int =
+        instances.firstOrNull { it.id == id }?.memoryMb?.takeIf { it > 0 } ?: memoryMb
+
+    fun instanceHeight(id: String): Int =
+        instances.firstOrNull { it.id == id }?.renderHeight?.takeIf { it >= 0 } ?: renderHeight
+
+    fun configureInstance(id: String, name: String, icon: Int, memory: Int, height: Int) {
+        changeInstances("保存实例设置") { instanceStore.configure(id, name, icon, memory, height) }
     }
 
     fun createInstance(
@@ -536,7 +558,7 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
                     check(instance.loaderKind !in setOf("forge", "neoforge") ||
                         File(instance.rootDir, "zcl-loader.json").isFile) { "请先在下载页完成加载器安装" }
                 }
-                val launchSettings = launches.snapshotSettings()
+                val launchSettings = launches.snapshotSettings(instance.memoryMb, instance.renderHeight)
                 withContext(Dispatchers.IO) { files.ensureJre() }
                 val account = prepareLaunchAccount(activeAccount)
                 val sessionId = java.util.UUID.randomUUID().toString()
