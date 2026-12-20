@@ -84,7 +84,7 @@ internal fun LauncherTheme(content:@Composable ()->Unit) {
             background=col(bg),onBackground=col(ink),surface=col(card),onSurface=col(ink),
             surfaceVariant=col(soft),onSurfaceVariant=col(muted),
             primaryContainer=col(soft),onPrimaryContainer=col(p),
-            secondaryContainer=col(soft),surfaceContainer=col(card),surfaceContainerLow=col(card),
+            secondaryContainer=col(soft),onSecondaryContainer=col(ink),secondary=col(p),outline=col(muted),surfaceContainer=col(card),surfaceContainerLow=col(card),
             surfaceContainerHigh=col(soft),surfaceContainerHighest=col(soft),
             error=if(dark) Color(255,175,160) else Color(165,30,15))
     }
@@ -107,28 +107,28 @@ internal fun AppearancePanel(showLayout:Boolean=true) {
     var custom by rememberSaveable { mutableStateOf(false) }
     val recent=style["recent"].split(",").filter { it.matches(Regex("[0-9A-Fa-f]{6}")) }
     val cs=MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
-        Text("主题颜色",style=MaterialTheme.typography.titleLarge)
-        TextButton({custom=true}) { Text("自定义") }
-    }
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(cs.surfaceVariant).padding(12.dp)) {
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(cs.surfaceContainer).padding(12.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(16.dp)) {
-            Icon(Glyph.Home,null,tint=cs.primary)
+            Icon(Glyph.Home,null,Modifier.background(cs.secondaryContainer,RoundedCornerShape(22.dp)).padding(horizontal=13.dp,vertical=6.dp),tint=cs.primary)
             Icon(Glyph.Library,null,tint=cs.onSurfaceVariant)
             Icon(Glyph.Settings,null,tint=cs.onSurfaceVariant)
             Spacer(Modifier.weight(1f))
-            Button({}) { Icon(Glyph.Play,null); Text("启动") }
+            Row(Modifier.background(cs.primary,RoundedCornerShape(28.dp)).padding(horizontal=17.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically){ Icon(Glyph.Play,null,tint=cs.onPrimary);Text("启动",color=cs.onPrimary) }
         }
     }
-    seeds.chunked(4).forEach { line ->
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+        Text("主题颜色",style=MaterialTheme.typography.titleLarge)
+        TextButton({custom=true}) { Icon(Glyph.Palette,null);Text("自定义") }
+    }
+    Column(verticalArrangement=Arrangement.spacedBy(9.dp)) { seeds.chunked(4).forEach { line ->
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(9.dp)) {
             line.forEach { hex ->
                 val selected=current==hex
-                Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
-                    .clickable { style.update("color",hex) }.padding(vertical=8.dp),
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(if(selected)cs.secondaryContainer else cs.surfaceContainer).then(if(selected)Modifier.border(2.dp,cs.primary,RoundedCornerShape(20.dp)) else Modifier)
+                    .clickable { style.update("color",hex) }.padding(vertical=10.dp),
                     horizontalAlignment=Alignment.CenterHorizontally) {
                     Box(Modifier.size(37.dp).background(Color(android.graphics.Color.parseColor("#"+hex)),RoundedCornerShape(50))
-                        .then(if(selected) Modifier.border(2.dp,cs.primary,RoundedCornerShape(50)) else Modifier),
+                        ,
                         contentAlignment=Alignment.Center) {
                         if(selected) Icon(Glyph.Check,null,tint=Color.White)
                     }
@@ -137,15 +137,11 @@ internal fun AppearancePanel(showLayout:Boolean=true) {
             }
         }
     }
-    FilledTonalButton({style.update("color","wallpaper")},modifier=Modifier.fillMaxWidth()) {
+    }
+    FilledTonalButton({style.update("color","wallpaper")},enabled=android.os.Build.VERSION.SDK_INT>=31,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) {
         Icon(Glyph.Leaf,null)
         Text("动态取色",Modifier.padding(start=8.dp))
         if(current=="wallpaper") Icon(Glyph.Check,null)
-    }
-    if(recent.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        recent.forEach { hex -> AssistChip({style.update("color",hex)},{Text("#"+hex)},leadingIcon={
-            Box(Modifier.size(16.dp).background(Color(android.graphics.Color.parseColor("#"+hex)),RoundedCornerShape(50)))
-        }) }
     }
     SegmentedButtons(listOf("跟随系统","浅色","深色"),style["mode"].toIntOrNull()?:0) { style.update("mode",it.toString()) }
     if(showLayout) {

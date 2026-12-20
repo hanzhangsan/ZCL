@@ -259,7 +259,7 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
         instances.firstOrNull { it.id == id }?.renderHeight?.takeIf { it >= 0 } ?: renderHeight
 
     fun configureInstance(id: String, name: String, icon: Int, memory: Int, height: Int) {
-        changeInstances("保存实例设置") { instanceStore.configure(id, name, icon, memory, height) }
+        changeInstances("保存实例设置",onSuccess={settings.edit().putInt("icon."+id,icon).apply()}) { instanceStore.configure(id, name, icon, memory, height) }
     }
 
     fun createInstance(
@@ -639,7 +639,7 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
             ?: error("所选账户在启动期间已移除")
     }
 
-    fun instanceIcon(id: String) = settings.getInt("icon."+id,0)
+    fun instanceIcon(id: String) = instances.firstOrNull { it.id==id && it.memoryMb>0 }?.icon ?: settings.getInt("icon."+id,0)
 
     fun startDownload() {
         val instance = activeInstance ?: return
