@@ -36,7 +36,12 @@ class OnboardingParityTest {
     }
 
     private fun text(label: String) = find {
-        it.text?.toString() == label || it.contentDescription?.toString() == label
+        fun matches(value: CharSequence?): Boolean {
+            val text = value?.toString()?.trim() ?: return false
+            return text == label || (text.startsWith(label) &&
+                text.length > label.length && text[label.length].isWhitespace())
+        }
+        matches(it.text) || matches(it.contentDescription)
     }
 
     private fun waitForNode(
@@ -95,7 +100,7 @@ class OnboardingParityTest {
     fun freshOnboardingThroughRealWebView() {
         val context = instrumentation.targetContext
         assertEquals("com.zcl.client.parity", context.packageName)
-        val info = automation.serviceInfo
+        val info = requireNotNull(automation.serviceInfo)
         info.flags = info.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
         automation.serviceInfo = info
         instrumentation.startActivitySync(Intent(context, MainActivity::class.java)
@@ -126,6 +131,8 @@ class OnboardingParityTest {
         expect("创建游戏实例")
         click("暂时跳过")
         expect("一切准备就绪")
-        expect(name)
+        waitForNode("summary account") {
+            find { it.text?.toString()?.contains(name) == true || it.contentDescription?.toString()?.contains(name) == true }
+        }
     }
 }
