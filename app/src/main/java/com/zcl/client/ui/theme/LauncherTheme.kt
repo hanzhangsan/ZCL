@@ -2,6 +2,7 @@ package com.zcl.client
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,26 +53,33 @@ internal fun LauncherTheme(content:@Composable ()->Unit) {
     } }
     val dark = when(style["mode"]) { "1" -> false; "2" -> true; else -> isSystemInDarkTheme() }
     val seed = style["color"].ifEmpty { seeds.first() }
-    val colors = if(seed=="wallpaper") {
+    val colors = if(seed == "wallpaper" && android.os.Build.VERSION.SDK_INT >= 31) {
         if(dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
     } else remember(seed,dark) {
-        val argb = android.graphics.Color.parseColor("#"+seed)
-        val s = if(dark) Scheme.dark(argb) else Scheme.light(argb)
-        val base = if(dark) darkColorScheme() else lightColorScheme()
-        base.copy(primary=Color(s.primary),onPrimary=Color(s.onPrimary),
-            primaryContainer=Color(s.primaryContainer),onPrimaryContainer=Color(s.onPrimaryContainer),
-            secondary=Color(s.secondary),onSecondary=Color(s.onSecondary),
-            secondaryContainer=Color(s.secondaryContainer),onSecondaryContainer=Color(s.onSecondaryContainer),
-            tertiary=Color(s.tertiary),onTertiary=Color(s.onTertiary),
-            tertiaryContainer=Color(s.tertiaryContainer),onTertiaryContainer=Color(s.onTertiaryContainer),
-            background=Color(s.background),onBackground=Color(s.onBackground),
-            surface=Color(s.surface),onSurface=Color(s.onSurface),surfaceTint=Color(s.primary),
-            surfaceVariant=Color(s.surfaceVariant),onSurfaceVariant=Color(s.onSurfaceVariant),
-            outline=Color(s.outline),outlineVariant=Color(s.outlineVariant),
-            surfaceContainer=androidx.compose.ui.graphics.lerp(Color(s.surface),Color(s.primary),.06f),
-            surfaceContainerLow=androidx.compose.ui.graphics.lerp(Color(s.surface),Color(s.primary),.035f),
-            surfaceContainerHigh=androidx.compose.ui.graphics.lerp(Color(s.surface),Color(s.primary),.10f),
-            surfaceContainerHighest=Color(s.surfaceVariant),surfaceContainerLowest=Color(s.surface))
+        val rgb = (if(seed == "wallpaper") seeds.first() else seed).takeIf { it.matches(Regex("[0-9A-Fa-f]{6}")) } ?: seeds.first()
+        val channels = listOf(0,2,4).map { rgb.substring(it,it+2).toInt(16) }
+        fun mix(v:Int,n:Double, from:List<Int> = channels) = from.map { kotlin.math.floor(it*(1-n)+v*n+.5).toInt().coerceIn(0,255) }
+        fun col(a:List<Int>) = Color(a[0],a[1],a[2])
+        fun lum(a:List<Int>):Double = a.map { val x=it/255.0; if(x<=.04045) x/12.92 else Math.pow((x+.055)/1.055,2.4) }.zip(listOf(.2126,.7152,.0722)).sumOf { it.first*it.second }
+        var p = channels
+        var n = 0.0
+        while(if(dark) lum(p)<.45 else lum(p)>.18) {
+            p = mix(if(dark) 255 else 0,n)
+            n += .03
+        }
+        val bg=if(dark) mix(10,.92) else mix(252,.95)
+        val ink=if(dark) mix(252,.89) else mix(13,.85)
+        val muted=if(dark) mix(220,.82) else mix(68,.87)
+        val card=if(dark) mix(30,.89) else listOf(255,255,255)
+        val soft=if(dark) mix(48,.68) else mix(248,.77)
+        val base=if(dark) darkColorScheme() else lightColorScheme()
+        base.copy(primary=col(p),onPrimary=if(dark) Color(10,25,15) else Color.White,
+            background=col(bg),onBackground=col(ink),surface=col(card),onSurface=col(ink),
+            surfaceVariant=col(soft),onSurfaceVariant=col(muted),
+            primaryContainer=col(soft),onPrimaryContainer=col(p),
+            surfaceContainer=col(soft),surfaceContainerLow=col(bg),
+            surfaceContainerHigh=col(soft),surfaceContainerHighest=col(soft),
+            error=if(dark) Color(255,175,160) else Color(165,30,15))
     }
     CompositionLocalProvider(LocalAppearance provides style) {
         MaterialTheme(colorScheme=colors, shapes=Shapes(medium=RoundedCornerShape(20.dp),large=RoundedCornerShape(28.dp),extraLarge=RoundedCornerShape(36.dp))) {
@@ -80,46 +88,65 @@ internal fun LauncherTheme(content:@Composable ()->Unit) {
     }
 }
 
+internal fun appearanceName(style:Appearance):String {
+    val c=style["color"].ifBlank { seeds.first() }
+    return if(c=="wallpaper") "动态取色" else labels.getOrNull(seeds.indexOf(c)) ?: "#"+c
+}
+
 @Composable
 internal fun AppearancePanel(showLayout:Boolean=true) {
     val style=LocalAppearance.current
     val current=style["color"].ifBlank { seeds.first() }
     var custom by rememberSaveable { mutableStateOf(false) }
-    val recent=style["recent"].split(",").filter { it.length==6 }
-    Text("主题颜色",style=MaterialTheme.typography.titleLarge)
+    val recent=style["recent"].split(",").filter { it.matches(Regex("[0-9A-Fa-f]{6}")) }
+    val cs=MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+        Text("主题颜色",style=MaterialTheme.typography.titleLarge)
+        TextButton({custom=true}) { Text("自定义") }
+    }
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(cs.surfaceVariant).padding(12.dp)) {
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(16.dp)) {
+            Icon(Glyph.Home,null,tint=cs.primary)
+            Icon(Glyph.Library,null,tint=cs.onSurfaceVariant)
+            Icon(Glyph.Settings,null,tint=cs.onSurfaceVariant)
+            Spacer(Modifier.weight(1f))
+            Button({}) { Text("启动") }
+        }
+    }
     seeds.chunked(4).forEach { line ->
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
             line.forEach { hex ->
-                Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp))
-                    .background(if(current==hex) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer)
-                    .clickable { style.update("color",hex) }.padding(vertical=10.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                    Box(Modifier.size(36.dp).background(Color(android.graphics.Color.parseColor("#"+hex)),RoundedCornerShape(50)),contentAlignment=Alignment.Center) {
-                        if(current==hex) Icon(Icons.Default.Check,null,tint=Color.White)
+                val selected=current==hex
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
+                    .clickable { style.update("color",hex) }.padding(vertical=8.dp),
+                    horizontalAlignment=Alignment.CenterHorizontally) {
+                    Box(Modifier.size(37.dp).background(Color(android.graphics.Color.parseColor("#"+hex)),RoundedCornerShape(50))
+                        .then(if(selected) Modifier.border(2.dp,cs.primary,RoundedCornerShape(50)) else Modifier),
+                        contentAlignment=Alignment.Center) {
+                        if(selected) Icon(Glyph.Check,null,tint=Color.White)
                     }
                     Text(labels[seeds.indexOf(hex)],fontSize=12.sp)
                 }
             }
         }
     }
-    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-        FilledTonalButton({custom=true}) { Text("自定义颜色") }
-        FilterChip(current=="wallpaper",{style.update("color","wallpaper")},{Text("动态取色")})
+    FilledTonalButton({style.update("color","wallpaper")},modifier=Modifier.fillMaxWidth()) {
+        Icon(Glyph.Leaf,null)
+        Text("动态取色",Modifier.padding(start=8.dp))
+        if(current=="wallpaper") Icon(Glyph.Check,null)
     }
-    if(recent.isNotEmpty()) LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        items(recent) { hex -> AssistChip({style.update("color",hex)},{Text("#"+hex)},leadingIcon={Box(Modifier.size(16.dp).background(Color(android.graphics.Color.parseColor("#"+hex)),RoundedCornerShape(50)))}) }
+    if(recent.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        recent.forEach { hex -> AssistChip({style.update("color",hex)},{Text("#"+hex)},leadingIcon={
+            Box(Modifier.size(16.dp).background(Color(android.graphics.Color.parseColor("#"+hex)),RoundedCornerShape(50)))
+        }) }
     }
-    @Composable fun choices(key:String, values:List<String>) {
-        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-            values.forEachIndexed { i,t -> FilterChip((style[key].toIntOrNull()?:0)==i,{style.update(key,i.toString())},{ Text(t) }) }
-        }
-    }
-    choices("mode",listOf("跟随系统","浅色","深色"))
-    if(showLayout){
+    SegmentedButtons(listOf("跟随系统","浅色","深色"),style["mode"].toIntOrNull()?:0) { style.update("mode",it.toString()) }
+    if(showLayout) {
         Text("窗口布局",style=MaterialTheme.typography.titleMedium)
-        choices("layout",listOf("自动适配","手机","平板"))
+        SegmentedButtons(listOf("自动适配","手机","平板"),style.layout) { style.update("layout",it.toString()) }
         TextButton({style.update("mode","0");style.update("color",seeds.first())}) { Text("恢复默认主题") }
     }
-    if(custom){
+    if(custom) {
         var hex by rememberSaveable { mutableStateOf(if(current=="wallpaper") seeds.first() else current) }
         val parsed=hex.takeIf { it.length==6 }?.toIntOrNull(16)
         val hsv=remember { FloatArray(3).also { android.graphics.Color.colorToHSV((parsed?:0) or 0xff000000.toInt(),it) } }
@@ -128,7 +155,7 @@ internal fun AppearancePanel(showLayout:Boolean=true) {
         var value by rememberSaveable { mutableFloatStateOf(hsv[2]) }
         AlertDialog(onDismissRequest={custom=false},title={Text("自定义颜色")},text={
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Box(Modifier.fillMaxWidth().height(52.dp).background(Color((parsed?:0) or 0xff000000.toInt()),RoundedCornerShape(20.dp)))
+                Box(Modifier.fillMaxWidth().height(52.dp).background(Color(android.graphics.Color.HSVToColor(floatArrayOf(hue*360,sat,value))),RoundedCornerShape(20.dp)))
                 OutlinedTextField(hex,{ input ->
                     hex=input.trim().removePrefix("#").uppercase().filter { it in "0123456789ABCDEF" }.take(6)
                     if(hex.length==6){
