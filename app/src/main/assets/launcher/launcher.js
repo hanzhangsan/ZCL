@@ -323,13 +323,13 @@ function config(i=s.g){
  '<label>内存 GB<input name="ram" type="number" min="1" max="8" step="0.5" value="'+esc(g.ram||s.settings.ram||4)+'"></label><button class="primary">保存</button></form>');
 }
 function explore(){
- const projects=arr(s.projects);
+ const projects=arr(s.projects),detail=layout().wide&&chosen!=null?projects.find(m=>m.id===chosen):null;
  const versionOptions=versionNames();
  return '<section><h1>探索</h1><p>Modrinth · 模组与兼容信息</p>'+ (s.searchMessage?'<p role="status">'+esc(s.searchMessage)+'</p>':'') +
  '<form data-form="search" class="stack"><input name="query" type="search" placeholder="搜索模组" aria-label="搜索模组" value="'+esc(query)+'">'+
  '<div class="line">'+menuField('','version',[['','全部版本'],...[...new Set(versionOptions)].map(v=>[v,v])],filter.version,'filter')+
  menuField('','loader',[['','全部加载器'],...loaders.slice(1).map(v=>[v,v])],filter.loader,'filter')+'</div></form>'+
- '<div class="stack">'+(projects.map((m,i)=>btn(tile(m.icon||'Blocks')+'<span class="grow">'+esc(m.name)+'<small>'+esc(m.description||'')+'</small><small>'+esc([m.loader,m.version].filter(Boolean).join(' · '))+'</small></span>','showMod',{i},'','resultCard')).join('')||empty('暂无搜索结果','Compass'))+'</div></section>';
+ '<div class="'+(detail?'home':'')+'"><div id="results" class="grid">'+(projects.map((m,i)=>btn(tile(m.icon||'Blocks')+'<span class="grow">'+esc(m.name)+'<small>'+esc(m.description||'')+'</small><small>'+esc([m.loader,m.version].filter(Boolean).join(' · '))+'</small></span>','showMod',{i},'','row '+(detail===m?'active':''))).join('')||empty('没有匹配的模组，请调整筛选条件。','Search'))+'</div>'+(detail?'<section class="card">'+head(detail.name,iconBtn('X','closeDetail',{},'关闭详情'))+modContent(detail)+'</section>':'')+'</div></section>';
 }
 function searchMods(){
  return request('mods.search',{query,...(filter.version?{version:filter.version}:{}),...(filter.loader?{loader:filter.loader}:{})});
@@ -337,20 +337,24 @@ function searchMods(){
 function modTargetStatus(m,g){
  const installed=arr(g.mods).some(x=>x&&(x.projectId===m.id||x.id===m.id||x.name===m.name));
  if(installed)return '已安装';
- const pending=arr(s.jobs).some(j=>j&&Number(j.p)<100&&!j.error&&j.id===g.id);
+ const pending=arr(s.jobs).some(j=>j&&Number(j.p)<100&&!j.error&&j.instanceId===g.id);
  if(pending)return '请先完成下载';
+ if(m.version&&g.version!==m.version)return '版本不兼容';
  const knownLoader=loaders.find(v=>v.toLowerCase()===String(m.loader||'').toLowerCase());
  if(knownLoader&&g.loader!==knownLoader)return '加载器不兼容';
  return '';
 }
 function modPane(i){
  const m=s.projects[i];if(!m)return;
- pop(m.name,tile(m.icon||'Blocks')+'<p>'+esc(m.description)+'</p>'+tag([m.loader,m.version].filter(Boolean).join(' · '))+'<h3>选择安装目标</h3>'+
- group(arr(s.games).map((g,n)=>{
+ if(layout().wide){chosen=m.id;render();return}
+ pop(m.name,modContent(m),'mod');
+}
+function modContent(m){
+ return tile(m.icon||'Blocks')+'<p>'+esc(m.description)+'</p>'+tag([m.loader,m.version].filter(Boolean).join(' · '))+'<h3>选择安装目标</h3>'+
+ (arr(s.games).length?group(arr(s.games).map((g,n)=>{
   const status=modTargetStatus(m,g);
   return row(g.name,g.version+' · '+g.loader+' · '+(status||'点击安装'),status?'modStatus':'installMod',{i:n,projectId:m.id,status},'Box',status?'Info':'Download');
- }).join('')||empty('请先创建实例'))+
- (!arr(s.games).length?btn('先创建实例','create',{},'Plus','primary'):''),'mod');
+ }).join('')):btn('先创建实例','create',{},'Plus','primary'));
 }
 function manageMods(i=s.g){
  const g=s.games[i];if(!g)return;
@@ -493,6 +497,7 @@ async function perform(cmd,a={}){
  case 'jobTab':downloads(a.value);return;
  case 'retry':await request('downloads.retry',{id:a.id});return;
  case 'manageMods':{const i=a.i??s.g;if(await ensureSelected(i))manageMods(i);return;}
+ case 'closeDetail':chosen=null;render();return;
  case 'showMod':modPane(a.i);return;
  case 'modStatus':toast(a.status);return;
  case 'installMod':{const id=s.games[a.i]?.id;
@@ -552,6 +557,7 @@ document.addEventListener('submit',async e=>{
  }
 });
 function back(){
+ if(!dlg.open&&page===2&&chosen!=null){chosen=null;render();return true}
  if(dlg.open){closePop();render();return true}
  if(page===3&&sub===8){sub=4;render();return true}
  if(sub>=0){sub=-1;render();return true}
