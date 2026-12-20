@@ -3,6 +3,13 @@ package com.zcl.client
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -77,7 +84,7 @@ internal fun LauncherTheme(content:@Composable ()->Unit) {
             background=col(bg),onBackground=col(ink),surface=col(card),onSurface=col(ink),
             surfaceVariant=col(soft),onSurfaceVariant=col(muted),
             primaryContainer=col(soft),onPrimaryContainer=col(p),
-            surfaceContainer=col(soft),surfaceContainerLow=col(bg),
+            secondaryContainer=col(soft),surfaceContainer=col(card),surfaceContainerLow=col(card),
             surfaceContainerHigh=col(soft),surfaceContainerHighest=col(soft),
             error=if(dark) Color(255,175,160) else Color(165,30,15))
     }
@@ -110,7 +117,7 @@ internal fun AppearancePanel(showLayout:Boolean=true) {
             Icon(Glyph.Library,null,tint=cs.onSurfaceVariant)
             Icon(Glyph.Settings,null,tint=cs.onSurfaceVariant)
             Spacer(Modifier.weight(1f))
-            Button({}) { Text("启动") }
+            Button({}) { Icon(Glyph.Play,null); Text("启动") }
         }
     }
     seeds.chunked(4).forEach { line ->
@@ -163,12 +170,65 @@ internal fun AppearancePanel(showLayout:Boolean=true) {
                         hue=hsv[0]/360f;sat=hsv[1];value=hsv[2]
                     }
                 },label={Text("HEX")},singleLine=true)
-                listOf("色相","饱和度","明度").forEachIndexed { i,t ->
-                    Text(t)
-                    Slider(listOf(hue,sat,value)[i],{ f ->
-                        when(i){0->hue=f;1->sat=f;else->value=f}
-                        hex="%06X".format(android.graphics.Color.HSVToColor(floatArrayOf(hue*360,sat,value)) and 0xffffff)
-                    })
+                fun updateColor() {
+                    hex="%06X".format(android.graphics.Color.HSVToColor(floatArrayOf(hue*360,sat,value)) and 0xffffff)
+                }
+                Canvas(Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(16.dp))
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            val down=awaitFirstDown()
+                            fun move(p:Offset) {
+                                sat=(p.x/size.width).coerceIn(0f,1f)
+                                value=1f-(p.y/size.height).coerceIn(0f,1f)
+                                updateColor()
+                            }
+                            move(down.position)
+                            do {
+                                val event=awaitPointerEvent()
+                                val change=event.changes.first()
+                                move(change.position)
+                                change.consume()
+                            } while(event.changes.any { it.pressed })
+                        }
+                    }) {
+                    drawRect(Brush.horizontalGradient(listOf(Color.White,Color.hsv(hue*360f,1f,1f))))
+                    drawRect(Brush.verticalGradient(listOf(Color.Transparent,Color.Black)))
+                    val point=Offset(sat*size.width,(1f-value)*size.height)
+                    drawCircle(Color.Black,9.dp.toPx(),point,style=Stroke(3.dp.toPx()))
+                    drawCircle(Color.White,7.dp.toPx(),point,style=Stroke(2.dp.toPx()))
+                }
+                Canvas(Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(18.dp))
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            val down=awaitFirstDown()
+                            fun move(x:Float) {
+                                hue=(x/size.width).coerceIn(0f,0.999999f)
+                                updateColor()
+                            }
+                            move(down.position.x)
+                            do {
+                                val event=awaitPointerEvent()
+                                val change=event.changes.first()
+                                move(change.position.x)
+                                change.consume()
+                            } while(event.changes.any { it.pressed })
+                        }
+                    }) {
+                    drawRect(Brush.horizontalGradient((0..6).map { Color.hsv((it*60f)%360f,1f,1f) }))
+                    val point=Offset(hue*size.width,size.height/2)
+                    drawCircle(Color.Black,10.dp.toPx(),point,style=Stroke(3.dp.toPx()))
+                    drawCircle(Color.White,8.dp.toPx(),point,style=Stroke(2.dp.toPx()))
+                }
+                if(recent.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    recent.forEach { item ->
+                        AssistChip({
+                            hex=item
+                            android.graphics.Color.colorToHSV(item.toInt(16) or 0xff000000.toInt(),hsv)
+                            hue=hsv[0]/360f;sat=hsv[1];value=hsv[2]
+                        },{Text("#"+item)},leadingIcon={
+                            Box(Modifier.size(16.dp).background(Color(android.graphics.Color.parseColor("#"+item)),RoundedCornerShape(50)))
+                        })
+                    }
                 }
             }
         },confirmButton={TextButton({style.update("color",hex);style.update("recent",(listOf(hex)+recent).distinct().take(6).joinToString(","));custom=false},enabled=parsed!=null){Text("应用")}},
