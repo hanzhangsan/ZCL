@@ -23,6 +23,10 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancelAndJoin
+import org.json.JSONObject
+import org.json.JSONArray
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -197,6 +201,7 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
                 operationError = "JRE：${error.message}"
             } finally {
                 refresh()
+                resumeSavedTransfer()
             }
         }
     }
@@ -546,12 +551,13 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
     }
 
     suspend fun launchIntent(instanceId: String? = null): Intent? {
-        if (launchPending || gameRunning || downloadRunning || modImportRunning || modInstallRunning || instanceBusy) return null
+        if (launchPending || gameRunning || instanceBusy) return null
         if (activeAccount == null) return null
         val instance = (if(instanceId==null) activeInstance else instances.firstOrNull { it.id==instanceId }) ?: return null
         if (!supported(instance.versionId)) return null
         launchPending = true
         return try {
+            if (!pauseForGame(instance.id)) return null
             operations.useFiles(instance) {
                 withContext(Dispatchers.IO) {
                     check(!instance.installPending.exists()) { "实例安装尚未完成，请在下载页重试" }
@@ -580,6 +586,7 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
             null
         } finally {
             launchPending = false
+            if (pendingGame == null) resumeAfterGame()
         }
     }
 
@@ -591,8 +598,12 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
     }
 
     fun restoreGameRequest(saved: android.os.Bundle?) {
-        val root = saved?.getString("zclGameRoot") ?: return
-        val id = saved.getString("zclGameSession") ?: return
+        val root = saved?.getString("zclGameRoot")
+        val id = saved?.getString("zclGameSession")
+        if (root == null || id == null) {
+            if (gameHold && pendingGame == null) resumeAfterGame()
+            return
+        }
         if (pendingGame == null) pendingGame = File(root) to id
     }
 
@@ -623,6 +634,7 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
             }
             if (!gameRunning && !launchPending && message != null) operationError = message
             refresh()
+            resumeAfterGame()
         }
     }
 
@@ -643,8 +655,12 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
 
     fun startDownload() {
         val instance = activeInstance ?: return
+        startDownloadFor(instance)
+    }
+
+    private fun startDownloadFor(instance: Instance) {
         if (!supported(instance.versionId)) return
-        runDownload(false) { progress ->
+        runDownload(false, transfer("install", "instanceId" to instance.id)) { progress ->
             retryAction = { if (activeInstanceId == instance.id) startDownload() else operationError = "请先切换至 "+instance.name }
             withContext(Dispatchers.IO) {
                 check(!instance.installPending.exists() || !File(instance.rootDir, ".zcl-cloud-source").isFile) {
@@ -660,11 +676,18 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
 
     fun createAndDownload(name: String, versionId: String, loaderKind: String, icon: Int = 0): Boolean {
         if (!supported(versionId)) return false
-        if (downloadRunning || modImportRunning || modInstallRunning || launchPending || gameRunning || instanceBusy) return false
-        runDownload(false) { progress ->
+        if (gameHold || downloadRunning || modImportRunning || modInstallRunning || launchPending || gameRunning || instanceBusy) return false
+        runDownload(false, transfer("create", "name" to name, "version" to versionId,
+            "loader" to loaderKind, "icon" to icon)) { progress ->
             retryAction = { createAndDownload(name, versionId, loaderKind, icon) }
             val version = com.zcl.client.download.ClientLoader.resolve(versionId, loaderKind)
-            val instance = newInstallInstance(name, versionId, loaderKind, version)
+            val instance = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                newInstallInstance(name, versionId, loaderKind, version).also { target ->
+                    savedTransfer()?.let { record ->
+                        record.put("kind", "install"); record.put("instanceId", target.id); saveTransfer(record)
+                    }
+                }
+            }
             settings.edit().putInt("icon."+instance.id, icon).apply()
             retryAction = { if (activeInstanceId == instance.id) startDownload() else operationError = "请先切换至 "+instance.name }
             installs.provision(instance) {
@@ -721,7 +744,11 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
 
     fun installModrinth(projectId: String) {
         val instance = activeInstance ?: return
-        if (modrinthRunning || instanceBusy || downloadRunning || modImportRunning || launchPending || gameRunning) return
+        installModrinthFor(projectId, instance)
+    }
+
+    private fun installModrinthFor(projectId: String, instance: Instance) {
+        if (ClientLoader.installerReleaseUncertain || gameHold || modrinthRunning || instanceBusy || downloadRunning || modImportRunning || launchPending || gameRunning) return
         projectError = ""
         projectProgress = null
         projectResult = ""
@@ -729,7 +756,9 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
         modInstallRunning = true
         modrinthRunning = true
         modrinthMessage = "准备安装到 ${instance.name}…"
-        viewModelScope.launch {
+        val record = transfer("project", "instanceId" to instance.id, "projectId" to projectId)
+        saveTransfer(record)
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             val progress = AtomicReference<DownloadProgress?>()
             val ticker = launch {
                 while (true) {
@@ -751,21 +780,127 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
                 }
                 modrinthMessage = "已安装 $count 个文件到「${instance.name}」"
                 projectResult = modrinthMessage
+                finishTransfer(record)
                 refresh()
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
+                saveTransfer(record, "failed")
                 modrinthMessage = "安装失败：${error.message}"
                 projectError = modrinthMessage
             } finally {
                 ticker.cancel()
                 modInstallRunning = false
                 modrinthRunning = false
+                transferJob = null
             }
         }
+        transferJob = job
+        job.start()
     }
 
     var lastCloudLink by mutableStateOf("")
         private set
+    private var transferJob: Job? = null
+    private var gameHold = settings.getBoolean("transfer_game_hold", false)
+    private fun transfer(kind: String, vararg fields: Pair<String, Any>): JSONObject =
+        JSONObject().apply {
+            put("token", java.util.UUID.randomUUID().toString())
+            put("kind", kind)
+            fields.forEach { (key, value) -> put(key, value) }
+        }
+    private fun savedTransfer(): JSONObject? = settings.getString("transfer_record", null)?.let {
+        runCatching { JSONObject(it) }.getOrNull()
+    }
+    private fun saveTransfer(record: JSONObject, status: String = "running") {
+        record.put("status", status)
+        check(settings.edit().putString("transfer_record", record.toString()).commit()) { "无法保存下载任务" }
+    }
+    private fun finishTransfer(record: JSONObject) {
+        if (savedTransfer()?.optString("token") == record.optString("token"))
+            settings.edit().remove("transfer_record").commit()
+    }
+    private fun manifestJson(manifest: ModImporter.Manifest): JSONObject = JSONObject().apply {
+        put("name", manifest.name); put("game", manifest.game); put("loader", manifest.loader)
+        put("loaderVersion", manifest.loaderVersion ?: JSONObject.NULL)
+        put("entries", JSONArray().apply {
+            manifest.entries.forEach { e -> put(JSONObject().apply {
+                put("file", e.file); put("url", e.url); put("sha1", e.sha1 ?: JSONObject.NULL); put("size", e.size)
+            }) }
+        })
+    }
+    private fun readManifest(json: JSONObject): ModImporter.Manifest {
+        val entries = json.getJSONArray("entries")
+        return ModImporter.Manifest(json.getString("name"), json.getString("game"), json.getString("loader"),
+            if (json.isNull("loaderVersion")) null else json.getString("loaderVersion"),
+            (0 until entries.length()).map { i ->
+                val e = entries.getJSONObject(i)
+                ModImporter.Entry(e.getString("file"), e.getString("url"),
+                    if (e.isNull("sha1")) null else e.getString("sha1"), e.getLong("size"))
+            })
+    }
+
+    suspend fun pauseForGame(id: String): Boolean {
+        if (ClientLoader.installerReleaseUncertain) {
+            operationError = "加载器安装进程尚未释放，请稍后重试"
+            return false
+        }
+        val job = transferJob
+        val record = savedTransfer()
+        if (job != null && record?.optString("instanceId") == id) return false
+        if (job == null && (downloadRunning || modImportRunning || modInstallRunning)) return false
+        gameHold = true
+        check(settings.edit().putBoolean("transfer_game_hold", true).commit()) { "无法保存暂停状态" }
+        if (job != null) {
+            job.cancelAndJoin()
+            if (transferJob === job) transferJob = null
+            downloadRunning = false
+            modImportRunning = false
+            if (record?.optString("kind") == "project") {
+                modInstallRunning = false
+                modrinthRunning = false
+            }
+            savedTransfer()?.let { saveTransfer(it, "paused") }
+        }
+        if (ClientLoader.installerReleaseUncertain) {
+            gameHold = false
+            settings.edit().remove("transfer_game_hold").commit()
+            operationError = "加载器安装进程尚未释放，请稍后重试"
+            return false
+        }
+        return true
+    }
+
+    fun resumeAfterGame() {
+        gameHold = false
+        settings.edit().remove("transfer_game_hold").commit()
+        resumeSavedTransfer()
+    }
+
+    private fun resumeSavedTransfer() {
+        if (ClientLoader.installerReleaseUncertain || gameHold || catalogLoading || transferJob != null || downloadRunning || modImportRunning ||
+            modInstallRunning || launchPending || gameRunning) return
+        val record = savedTransfer() ?: return
+        if (record.optString("status") == "failed") return
+        when (record.optString("kind")) {
+            "install" -> {
+                val target = instances.firstOrNull { it.id == record.optString("instanceId") }
+                if (target != null) startDownloadFor(target) else finishTransfer(record)
+            }
+            "create" -> createAndDownload(record.optString("name"), record.optString("version"),
+                record.optString("loader"), record.optInt("icon"))
+            "cloud" -> {
+                val manifest = record.optJSONObject("manifest")?.let(::readManifest)
+                importModsFor(record.optString("link"), manifest, record.optString("instanceId").ifBlank { null })
+            }
+            "project" -> {
+                val target = instances.firstOrNull { it.id == record.optString("instanceId") }
+                if (target != null) installModrinthFor(record.optString("projectId"), target)
+                else finishTransfer(record)
+            }
+            else -> finishTransfer(record)
+        }
+    }
+
     private var retryAction: (() -> Unit)? = null
     fun retryInstall() { retryAction?.invoke() }
 
@@ -783,13 +918,22 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
     }
 
     fun importMods(link: String, preview: ModImporter.Manifest? = null) {
+        importModsFor(link, preview, null)
+    }
+
+    private fun importModsFor(link: String, preview: ModImporter.Manifest?, targetId: String?) {
         lastCloudLink = link
-        runDownload(true) { progress ->
+        val record = transfer("cloud", "link" to link)
+        if (preview != null) record.put("manifest", manifestJson(preview))
+        if (targetId != null) record.put("instanceId", targetId)
+        runDownload(true, record) { progress ->
             val url = ModImporter.manifestAddress(link)
             progress(DownloadProgress("正在读取云端清单", 0, 0, 0, 0, ""))
             val manifest = preview ?: ModImporter.read(url) {
                 progress(DownloadProgress("云端清单连接中断，正在重试", 0, 0, 0, 0, ""))
             }
+            record.put("manifest", manifestJson(manifest))
+            saveTransfer(record)
             check(manifest.loader != "vanilla" || manifest.entries.isEmpty()) { "含模组的清单必须指定模组加载器" }
             val previous = withContext(Dispatchers.IO) {
                 instances.firstOrNull {
@@ -801,7 +945,16 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
                 manifest.loaderVersion ?: previous?.loaderVersion?.ifBlank { null })
             changeManifestUrl(url)
             modImportMessage = "${manifest.name} · Minecraft ${manifest.game} · ${manifest.loader} $version · ${manifest.entries.size} 个模组"
-            val instance = newInstallInstance(manifest.name, manifest.game, manifest.loader, version, url)
+            val instance = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                val existing = targetId?.let { id -> instances.firstOrNull { it.id == id } }
+                check(targetId == null || existing != null) { "导入实例已移除" }
+                val target = existing ?: newInstallInstance(manifest.name, manifest.game, manifest.loader, version, url)
+                check(target.versionId == manifest.game && target.loaderKind == manifest.loader &&
+                    target.loaderVersion == version) { "导入实例配置已更改" }
+                record.put("instanceId", target.id)
+                saveTransfer(record)
+                target
+            }
             val result = installs.provision(instance) {
                 val budget = modParallel
                 com.zcl.client.download.downloadConnections(budget).use { pool ->
@@ -885,8 +1038,8 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
         }
     }
 
-    private fun runDownload(mods: Boolean, action: suspend ((DownloadProgress) -> Unit) -> Unit) {
-        if (downloadRunning || modImportRunning || modInstallRunning || launchPending || gameRunning || instanceBusy) return
+    private fun runDownload(mods: Boolean, record: JSONObject, action: suspend ((DownloadProgress) -> Unit) -> Unit) {
+        if (ClientLoader.installerReleaseUncertain || gameHold || downloadRunning || modImportRunning || modInstallRunning || launchPending || gameRunning || instanceBusy) return
         if (mods) {
             modImportRunning = true
             modImportProgress = null
@@ -900,8 +1053,9 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
         fun update(value: DownloadProgress) {
             if (mods) modImportProgress = value else downloadProgress = value
         }
+        saveTransfer(record)
         val progress = AtomicReference<DownloadProgress?>()
-        viewModelScope.launch {
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             try {
                 coroutineScope {
                     val ticker = launch {
@@ -929,15 +1083,21 @@ internal class LauncherState(private val app: Application) : AndroidViewModel(ap
                         progress.getAndSet(null)?.let(::update)
                     }
                 }
+                finishTransfer(record)
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
+                val latest = savedTransfer()?.takeIf { it.optString("token") == record.optString("token") } ?: record
+                saveTransfer(latest, "failed")
                 if (mods) modImportError = error.message ?: error.toString()
                 else downloadError = error.message ?: error.toString()
             } finally {
                 if (mods) modImportRunning = false else downloadRunning = false
+                transferJob = null
                 refresh()
             }
         }
+        transferJob = job
+        job.start()
     }
 
     fun loadLog(name: String, crash: File? = null) {
