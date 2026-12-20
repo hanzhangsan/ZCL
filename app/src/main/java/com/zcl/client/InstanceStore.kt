@@ -32,6 +32,9 @@ internal data class Instance(
     val isolated: Boolean,
     val createdAt: Long,
     val lastPlayedAt: Long,
+    val icon: Int = 0,
+    val memoryMb: Int = 0,
+    val renderHeight: Int = -1,
 ) {
     val installPending: File get() = File(rootDir, ".zcl-install-incomplete")
     val modsDir: File get() = File(rootDir, "mods")
@@ -87,6 +90,9 @@ internal class InstanceStore(private val filesDir: File) {
                     lastPlayedAt = current.lastPlayedAt,
                     name = current.name,
                     isolated = current.isolated,
+                    icon = current.icon,
+                    memoryMb = current.memoryMb,
+                    renderHeight = current.renderHeight,
                 )
             } else {
                 current
@@ -174,6 +180,21 @@ internal class InstanceStore(private val filesDir: File) {
         val snapshot = load()
         if (snapshot.instances.none { it.id == id }) return snapshot
         val updated = snapshot.copy(activeInstanceId = id)
+        write(updated)
+        return updated
+    }
+
+    @Synchronized
+    fun configure(id: String, name: String, icon: Int, memory: Int, height: Int): InstanceSnapshot {
+        val snapshot = load()
+        val cleanName = name.trim().take(80)
+        require(cleanName.isNotBlank()) { "请输入实例名称" }
+        check(snapshot.instances.any { it.id == id }) { "实例不存在" }
+        val updated = snapshot.copy(instances = snapshot.instances.map {
+            if (it.id == id) it.copy(name = cleanName, icon = icon.coerceAtLeast(0),
+                memoryMb = memory.coerceIn(1024, 8192), renderHeight = height.coerceIn(0, 2160))
+            else it
+        })
         write(updated)
         return updated
     }
@@ -318,6 +339,9 @@ internal class InstanceStore(private val filesDir: File) {
                 isolated = item.optBoolean("isolated", true),
                 createdAt = item.optLong("createdAt", 0L),
                 lastPlayedAt = item.optLong("lastPlayedAt", 0L),
+                icon = item.optInt("icon", 0),
+                memoryMb = item.optInt("memoryMb", 0),
+                renderHeight = item.optInt("renderHeight", -1),
             )
         }
         val removals = root.optJSONArray("pendingRemoval") ?: JSONArray()
@@ -341,6 +365,9 @@ internal class InstanceStore(private val filesDir: File) {
                 put("isolated", instance.isolated)
                 put("createdAt", instance.createdAt)
                 put("lastPlayedAt", instance.lastPlayedAt)
+                put("icon", instance.icon)
+                put("memoryMb", instance.memoryMb)
+                put("renderHeight", instance.renderHeight)
             })
         }
         val text = JSONObject().apply {
