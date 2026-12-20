@@ -97,15 +97,20 @@ class WebLauncherActivity : Activity() {
         host=Messenger(binder)
         try { binder.linkToDeath(lost,0) } catch(_:RemoteException){lost.binderDied();return}
         host.deliver(HELLO,callback=events)
-        bars()
         runCatching { load() }.onFailure { failure() }
+        // PhoneWindow requires an installed decor before accessing its insets controller.
+        bars()
     }
     private fun bars(){
-        val ctl=window.insetsController?:return
+        val ctl=window.decorView.windowInsetsController?:return
         if(resources.configuration.orientation==Configuration.ORIENTATION_LANDSCAPE){
             ctl.hide(WindowInsets.Type.systemBars())
             ctl.systemBarsBehavior=WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }else ctl.show(WindowInsets.Type.systemBars())
+    }
+    override fun onWindowFocusChanged(hasFocus:Boolean){
+        super.onWindowFocusChanged(hasFocus)
+        if(hasFocus)bars()
     }
     override fun onConfigurationChanged(newConfig:Configuration){super.onConfigurationChanged(newConfig);bars()}
     private fun failure(){
