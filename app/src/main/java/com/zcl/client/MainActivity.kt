@@ -24,6 +24,7 @@ class MainActivity:ComponentActivity(){
     private var starting=false
     private var delegated=false
     private var alive=false
+    private var recoveryPending=false
     private var gameReady=false
     private var generation=0L
     private val pending=mutableSetOf<String>()
@@ -38,6 +39,7 @@ class MainActivity:ComponentActivity(){
     private val receiver=object:BroadcastReceiver(){
         override fun onReceive(context:Context,intent:Intent){
             if(token.isBlank()||intent.getStringExtra("zclSession")!=token)return
+            recoveryPending=false
             alive=true
             if(intent.action=="com.zcl.client.GAME_READY"){
                 if(!gameReady){
@@ -140,6 +142,7 @@ class MainActivity:ComponentActivity(){
         gameReady=false
         delegated=false
         alive=false
+        recoveryPending=false
         session.edit().clear().apply()
         launcher.onGameReturned(error)
         if(ui?.binder?.isBinderAlive!=true)showUi()
@@ -171,7 +174,9 @@ class MainActivity:ComponentActivity(){
                 send("GAME_QUERY")
                 delay(500)
             }
-            if(!alive&&token==original&&hasWindowFocus()) finishSession()
+            if(!alive&&token==original){
+                if(hasWindowFocus()) finishSession() else recoveryPending=true
+            }
         }
     }
     override fun onResume(){
@@ -181,7 +186,19 @@ class MainActivity:ComponentActivity(){
     }
     override fun onWindowFocusChanged(focus:Boolean){
         super.onWindowFocusChanged(focus)
-        if(focus&&token.isEmpty())showUi()
+        if(!focus)return
+        if(token.isEmpty())showUi()
+        else if(recoveryPending){
+            recoveryPending=false
+            val original=token
+            send("GAME_QUERY")
+            lifecycleScope.launch {
+                delay(1000)
+                if(token==original&&!alive){
+                    if(hasWindowFocus()) finishSession() else recoveryPending=true
+                }
+            }
+        }
     }
     override fun onDestroy(){
         unregisterReceiver(receiver)
