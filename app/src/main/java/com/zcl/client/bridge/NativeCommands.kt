@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.*
 import com.zcl.client.download.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
 import org.json.JSONArray
 import org.json.JSONObject
 
