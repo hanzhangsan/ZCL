@@ -13,6 +13,13 @@ final class LoadingGateView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Runnable committed;
     private boolean requested;
+    private boolean notified;
+
+    private void notifyCommitted() {
+        if (notified || !isAttachedToWindow()) return;
+        notified = true;
+        committed.run();
+    }
 
     LoadingGateView(Context context, Runnable committed) {
         super(context);
@@ -45,10 +52,13 @@ final class LoadingGateView extends View {
             requested = true;
             if (Build.VERSION.SDK_INT >= 29 && isHardwareAccelerated()
                     && getViewTreeObserver().isAlive()) {
-                getViewTreeObserver().registerFrameCommitCallback(() -> post(committed));
+                getViewTreeObserver().registerFrameCommitCallback(() -> post(this::notifyCommitted));
+                // Some surface configurations never deliver a frame commit callback.
+                // Allow the drawn gate to hand off after a bounded delay.
+                postDelayed(this::notifyCommitted, 1000L);
             } else {
                 // Software rendering has no frame-commit callback.
-                postOnAnimation(() -> postOnAnimation(committed));
+                postOnAnimation(() -> postOnAnimation(this::notifyCommitted));
             }
         }
     }
