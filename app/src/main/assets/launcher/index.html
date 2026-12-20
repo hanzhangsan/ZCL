@@ -55,4 +55,25 @@ section>.filterBox{flex:none}
 #seriesMenu button{min-height:44px;border-radius:14px;padding:9px 14px}
 #seriesMenu .active{color:var(--p)}
 @media(max-height:540px){#versionList{height:max(155px,46dvh)}dialog:has(#versionList){padding-block:12px}dialog:has(#versionList)>section{gap:8px}}
+
+.menuField{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1}
+.choiceField{position:relative;min-width:0}
+.choiceField>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:48px;padding:10px 16px;background:var(--soft);border-radius:24px;cursor:pointer;font-weight:600}
+.choiceField>summary::-webkit-details-marker{display:none}
+.choiceField[open]>summary{background:var(--card);color:var(--p)}
+.choiceMenu{position:absolute;z-index:10;top:calc(100% + 4px);left:0;min-width:100%;width:max-content;max-width:min(90vw,380px);max-height:min(42dvh,340px);overflow:auto;background:var(--card);padding:6px;border-radius:20px;box-shadow:0 5px 20px #10191040}
+.choiceMenu button{display:flex;justify-content:flex-start;width:100%;border-radius:14px;background:transparent;color:var(--ink);padding:8px 12px;min-height:44px}
+.choiceMenu button:hover{background:var(--soft)}
+.choiceField>input[type=hidden]{display:none}
+
+.scrollList{position:relative;overflow:auto;max-height:min(42dvh,410px);overscroll-behavior:contain}
+.versionSection{position:sticky;top:0;z-index:1;background:var(--bg);padding:9px 6px;color:var(--p);font-weight:600}
+#seriesJump{margin:8px 0}
+
+details[data-menu="libraryFilter:libraryLoader"]>summary{background:var(--card);border:1px solid var(--muted);border-radius:16px}
+
+details[data-menu^="filter:"]>summary{background:var(--card);border:1px solid var(--muted);border-radius:16px}
+.resultCard{display:flex;justify-content:flex-start;text-align:left;align-items:flex-start;width:100%;background:var(--card);border-radius:24px;padding:16px;gap:14px}
+.resultCard .grow{display:flex;flex-direction:column;gap:1px}
+.resultCard small{line-height:1.4}
 </style></head><body><div id="app"></div><dialog id="dlg"></dialog><div id="toast" role="status"></div><script src="visuals.js"></script><script src="launcher.js"></script></body></html>
