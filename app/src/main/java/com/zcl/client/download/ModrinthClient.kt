@@ -6,6 +6,16 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import java.util.concurrent.TimeUnit
 import java.net.URLEncoder
 
 internal data class ModrinthHit(
@@ -110,7 +120,7 @@ internal object ModrinthClient {
         pickVersion(slug, game, loader)?.takeIf { v -> v.files.any { it.sha1 != null && it.filename.endsWith(".jar") } }?.name
     }
 
-    private fun pickVersion(projectId: String, gameVersion: String, loader: String): Version? {
+    private suspend fun pickVersion(projectId: String, gameVersion: String, loader: String): Version? {
         val root = JSONArray(fetch("$API/project/$projectId/version"))
         val candidates = buildList {
             for (i in 0 until root.length()) {
@@ -169,21 +179,35 @@ internal object ModrinthClient {
         return candidates.firstOrNull()
     }
 
-    private fun fetch(url: String): String {
-        val connection = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
-            connectTimeout = 15_000
-            readTimeout = 30_000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", USER_AGENT)
-            setRequestProperty("Accept", "application/json")
-        }
-        try {
-            val code = connection.responseCode
-            if (code !in 200..299) throw DownloadException("Modrinth 请求失败：HTTP $code")
-            return connection.inputStream.bufferedReader().use { it.readText() }
-        } finally {
-            connection.disconnect()
-        }
+    // Share the connection pool across searches and dependency lookups.
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .build()
+
+    private suspend fun fetch(url: String): String = suspendCancellableCoroutine { continuation ->
+        val request = Request.Builder().url(url)
+            .header("User-Agent", USER_AGENT)
+            .header("Accept", "application/json")
+            .build()
+        val call = http.newCall(request)
+        continuation.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                continuation.resumeWithException(e)
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                val result = runCatching {
+                    response.use {
+                        if (!it.isSuccessful) throw DownloadException("Modrinth 请求失败：HTTP ${it.code}")
+                        it.body?.string() ?: throw DownloadException("Modrinth 返回了空响应")
+                    }
+                }
+                result.fold({ continuation.resume(it) }, { continuation.resumeWithException(it) })
+            }
+        })
     }
 
     private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
