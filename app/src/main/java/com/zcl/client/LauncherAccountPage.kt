@@ -42,7 +42,7 @@ internal fun AccountRoute(l: LauncherState) {
             TextButton(onClick = { removing = false }) { Text("取消") }
         }
     } else {
-        Text("账户管理", style = MaterialTheme.typography.headlineSmall)
+
         if (l.accounts.isEmpty()) Text("请添加离线账户或登录 Microsoft。")
         GroupedList {
             l.accounts.forEach { account ->
@@ -71,11 +71,12 @@ internal fun AddAccountDialog(l: LauncherState, initialKind: String = "", onDism
     var browserError by remember { mutableStateOf(false) }
     val initialIds = remember { l.accounts.map { it.id }.toSet() }
     val uri = LocalUriHandler.current
+    LaunchedEffect(kind){ if(kind=="online"&&!submitted&&!l.authRunning){submitted=true;l.signIn()} }
     LaunchedEffect(l.accounts, l.authRunning) {
         if (l.accounts.any { it.id !in initialIds } || (submitted && !l.authRunning && l.authStatus.startsWith("已登录为"))) onDismiss()
     }
     AdaptiveDialog(if (kind == "online") "Microsoft 在线账户" else if (kind == "offline") "添加离线账户" else "添加账户", onDismiss) {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (kind) {
                 "online" -> {
                     Text("使用设备码登录 Microsoft 正版账户。")
@@ -114,26 +115,25 @@ internal fun CurrentUserRow(l: LauncherState, open: () -> Unit) {
                 Text(account?.name ?: "添加账户", style = MaterialTheme.typography.titleMedium)
                 Text(if (account == null) "选择游戏账户" else if (account.online) "Microsoft 正版账户" else "离线账户", style = MaterialTheme.typography.bodyMedium)
             }
-            Icon(Icons.Default.ChevronRight, null)
+            Icon(Glyph.ChevronDown, null)
         }
     }
 }
 
 @Composable
 internal fun AccountSwitcher(l: LauncherState, dismiss: () -> Unit) {
-    var adding by rememberSaveable { mutableStateOf(false) }
-    AdaptiveDialog("切换账户", dismiss) {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            GroupedList {
-                l.accounts.forEach { account ->
-                    ActionRow(account.name, if (account.id == l.activeAccount?.id) "当前账户" else if (account.online) "Microsoft 在线账户" else "离线账户", Glyph.User) {
-                        if (!l.authRunning) { l.selectAccount(account.id); dismiss() }
-                    }
+    AdaptiveDialog("切换账户",dismiss){
+        GroupedList {
+            l.accounts.forEach { account->
+                ChoiceRow(account.name,if(account.online)"Microsoft 正版账户" else "离线账户",
+                    if(account.id==l.activeAccountId)Glyph.Check else Glyph.User,account.id==l.activeAccountId){
+                    if(!l.authRunning){l.selectAccount(account.id);dismiss()}
                 }
-                ActionRow("添加账户", "", Glyph.UserPlus) { adding = true }
-                ActionRow("管理账户", "", Glyph.User) { dismiss(); l.openSettingsRoute(SettingsRoute.Accounts) }
             }
         }
+        AccountChoices(l)
+        TextButton({dismiss();l.openSettingsRoute(SettingsRoute.Accounts)},Modifier.fillMaxWidth()){
+            Icon(Glyph.Settings,null);Text("管理所有账户")
+        }
     }
-    if (adding) AddAccountDialog(l, { adding = false })
 }
