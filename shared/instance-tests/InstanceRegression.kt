@@ -12,6 +12,9 @@ import java.util.zip.ZipOutputStream
 fun main() {
     val root = Files.createTempDirectory("zcl-instance-regression").toFile()
     try {
+        val empty = InstanceStore(File(root, "empty").apply { mkdirs() })
+        check(empty.load().instances.isEmpty() && empty.load().active == null)
+        File(root, "mc26.3").mkdirs()
         val store = InstanceStore(root)
         val legacy = checkNotNull(store.load().active)
         check(legacy.isLegacy)
@@ -46,6 +49,7 @@ fun main() {
         check(store.delete(fresh.id).instances.isEmpty())
         check(!fresh.rootDir.exists() && shared.readText() == "shared")
         val standalone = File(root, "standalone").apply { mkdirs() }
+        File(standalone, "mc26.3").mkdirs()
         val onlyLegacy = checkNotNull(InstanceStore(standalone).load().active)
         File(onlyLegacy.savesDir, "world").apply { parentFile.mkdirs(); writeText("legacy save") }
         check(InstanceStore(standalone).delete(onlyLegacy.id).instances.isEmpty())

@@ -8,6 +8,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import org.json.JSONObject
@@ -15,6 +17,17 @@ import java.util.UUID
 
 /** Owns the task and the authenticated game session, never the HTML document. */
 class MainActivity:ComponentActivity(){
+    // No Compose root lives in this process to drive snapshotFlow notifications.
+    private val applyPending = AtomicBoolean()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val applyChanges = Runnable {
+        applyPending.set(false)
+        Snapshot.sendApplyNotifications()
+    }
+    private val snapshotObserver = Snapshot.registerGlobalWriteObserver {
+        if (applyPending.compareAndSet(false, true)) mainHandler.post(applyChanges)
+    }
+
     private val launcher by lazy { ViewModelProvider(this)[LauncherState::class.java] }
     private val session by lazy { getSharedPreferences("zcl.session",0) }
     private var token=""
@@ -201,6 +214,8 @@ class MainActivity:ComponentActivity(){
         }
     }
     override fun onDestroy(){
+        snapshotObserver.dispose()
+        mainHandler.removeCallbacks(applyChanges)
         unregisterReceiver(receiver)
         generation++
         super.onDestroy()

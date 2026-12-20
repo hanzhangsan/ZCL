@@ -81,7 +81,7 @@ internal class InstanceStore(private val filesDir: File) {
     fun load(): InstanceSnapshot {
         val parsed = if (storeFile.isFile) parse(storeFile.readText()) else null
         val existing = parsed?.instances?.toMutableList() ?: mutableListOf()
-        if (parsed == null) existing.add(legacyInstance())
+        if (parsed == null && File(filesDir, "mc26.3").isDirectory) existing.add(legacyInstance())
         existing.replaceAll { current ->
             if (current.isLegacy) {
                 val detected = legacyInstance()
