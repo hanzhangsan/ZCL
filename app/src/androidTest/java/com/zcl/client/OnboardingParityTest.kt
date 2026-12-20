@@ -23,7 +23,6 @@ class OnboardingParityTest {
         compose.waitUntil(30_000) { launcher.accountsLoaded }
         val previousAccount = launcher.activeAccount?.id
         val name = "ZP" + UUID.randomUUID().toString().replace("-", "").take(12)
-        var revisit by mutableStateOf(false)
         var appearance: Appearance? = null
         var previousWelcome: String? = null
         try {
@@ -33,8 +32,7 @@ class OnboardingParityTest {
                     SideEffect {
                         appearance = style
                     }
-                    if (revisit) Welcome(launcher, false, {}, returning = true)
-                    else Welcome(launcher, false, {}, returning = false)
+                    Welcome(launcher, false, {}, returning = false)
                 }
             }
             fun click(text: String) {
@@ -45,7 +43,11 @@ class OnboardingParityTest {
             compose.onNodeWithText("选择你的外观").assertIsDisplayed()
             click("继续")
             compose.onNodeWithText("添加游戏账户").assertIsDisplayed()
-            click("添加账户")
+            if (launcher.activeAccount == null) {
+                compose.onNodeWithText("请先添加一个账户以继续").assertIsDisplayed()
+                compose.onNodeWithText("继续").assertDoesNotExist()
+            }
+            click("添加离线账户")
             compose.onNodeWithText("用户名（最多 16 字符）").performScrollTo().performTextInput(name)
             compose.onNodeWithText("添加并使用").performScrollTo().performClick()
             compose.waitUntil(30_000) {
@@ -69,8 +71,7 @@ class OnboardingParityTest {
             click(if (skip) "暂时跳过" else "继续")
             compose.runOnIdle { previousWelcome = appearance?.get("welcome") }
             click("进入启动器")
-            compose.runOnIdle { revisit = true }
-            compose.onNodeWithText("添加游戏账户").assertIsDisplayed()
+            compose.waitUntil(30_000) { appearance?.get("welcome") == "yes" }
         } finally {
             compose.runOnIdle {
                 previousWelcome?.let { appearance?.update("welcome", it) }
