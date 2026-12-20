@@ -12,11 +12,11 @@ internal class GameLaunchCoordinator(
     private val settings: SharedPreferences,
     private val operations: LauncherOperations,
 ) {
-    suspend fun snapshotSettings(): LaunchSettings = operations.settings {
-        val profile = PerformanceProfile.read(app, settings.getInt("xmx_mb", 3072))
+    suspend fun snapshotSettings(memoryOverride: Int = 0, heightOverride: Int = -1): LaunchSettings = operations.settings {
+        val profile = PerformanceProfile.read(app, memoryOverride.takeIf { it > 0 } ?: settings.getInt("xmx_mb", 3072))
         LaunchSettings(
             profile.heapMb,
-            settings.getInt("render_height", 0).let { selected ->
+            (heightOverride.takeIf { it >= 0 } ?: settings.getInt("render_height", 0)).let { selected ->
                 when {
                     profile.heightLimit == 0 -> selected
                     selected == 0 -> profile.heightLimit
