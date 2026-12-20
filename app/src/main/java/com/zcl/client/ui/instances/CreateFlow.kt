@@ -5,8 +5,8 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+
+
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -30,7 +30,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import kotlinx.coroutines.CancellationException
 
-internal val instanceIcons=listOf(Icons.Default.Forest,Icons.Default.Landscape,Icons.Default.Park,Icons.Default.Layers,Icons.Default.LightMode)
+internal val instanceIcons=listOf(Glyph.Trees,Glyph.Mountain,Glyph.Flower,Glyph.Layers,Glyph.Sun)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -42,7 +42,7 @@ internal fun VersionList(query:String,onPick:(String)->Unit,cloud:()->Unit){
     val matches=remember(query){ClientLoader.versions.filter { it.contains(query.trim(),true) }.sortedByDescending { it==query.trim() }}
     val groups=remember(matches,query){
         buildMap<String,List<String>> {
-            if(query.isBlank()) put("推荐版本",matches.take(1))
+            if(query.isBlank()) put("推荐版本",matches.filter { it=="26.3" })
             val rest=matches
             putAll(rest.groupBy { it.split('.').take(2).joinToString(".")+" 系列" })
         }
@@ -71,7 +71,7 @@ internal fun VersionList(query:String,onPick:(String)->Unit,cloud:()->Unit){
                 stickyHeader {
                     var menu by remember {mutableStateOf(false)}
                     Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)){
-                        TextButton({menu=true}){Text(name);Icon(Icons.Default.ExpandMore,null)}
+                        TextButton({menu=true}){Text(name);Icon(Glyph.ChevronDown,null)}
                         DropdownMenu(menu,{menu=false}){
                             names.forEach { label->
                                 DropdownMenuItem({Text(label)},{
@@ -85,15 +85,16 @@ internal fun VersionList(query:String,onPick:(String)->Unit,cloud:()->Unit){
                     }
                 }
                 index++
-                if(name=="推荐版本"){
-                    item { ActionRow("网络导入","从云端清单安装",Icons.Default.CloudDownload,cloud) }
-                    index++
-                }
+                
                 val visible=versions.take((limit-index).coerceAtLeast(0))
                 items(visible,key={name+":"+it}){v->
-                    ActionRow(v,if(v=="26.2")"实验性 · Vulkan 兼容性待验证" else "Minecraft Java",Icons.Default.Layers){onPick(v)}
+                    ActionRow(v,if(v=="26.2")"实验性 · Vulkan 兼容性待验证" else "Minecraft Java",Glyph.Layers){onPick(v)}
                 }
                 index+=versions.size
+                if(name=="推荐版本"){
+                    item { ActionRow("网络导入","从云端清单安装",Glyph.Cloud,cloud) }
+                    index++
+                }
             }
         }
     }
@@ -106,7 +107,7 @@ internal fun CreateFlow(l:LauncherState,tablet:Boolean,dismiss:()->Unit,started:
     var query by rememberSaveable {mutableStateOf("")}
     var game by rememberSaveable {mutableStateOf("26.3")}
     var loader by rememberSaveable {mutableStateOf("fabric")}
-    var name by rememberSaveable {mutableStateOf("")}
+    var name by rememberSaveable {mutableStateOf("我的生存世界")}
     var icon by rememberSaveable {mutableIntStateOf(0)}
     var link by rememberSaveable {mutableStateOf(l.manifestUrl)}
     var target by remember {mutableStateOf("")}
@@ -124,20 +125,20 @@ internal fun CreateFlow(l:LauncherState,tablet:Boolean,dismiss:()->Unit,started:
         Surface(Modifier.widthIn(max=if(tablet)560.dp else 840.dp).fillMaxWidth().fillMaxHeight(if(tablet).88f else 1f),shape=RoundedCornerShape(if(tablet)24.dp else 0.dp), color=MaterialTheme.colorScheme.background){
             Column(Modifier.safeDrawingPadding().imePadding().padding(18.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
                 Row(verticalAlignment=Alignment.CenterVertically){
-                    IconButton({back()}){Icon(Icons.Default.ArrowBack,"返回")}
+                    IconButton({back()}){Icon(Glyph.ArrowLeft,"返回")}
                     Text(listOf("新建实例","选择加载器","名称与图标","确认安装","网络导入")[step],Modifier.weight(1f),style=MaterialTheme.typography.headlineSmall)
-                    IconButton(dismiss){Icon(Icons.Default.Close,"关闭")}
+                    IconButton(dismiss){Icon(Glyph.X,"关闭")}
                 }
                 if(step in 0..3) LinearProgressIndicator(progress={ (step+1)/4f },modifier=Modifier.fillMaxWidth())
                 if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
                 if(step==0){
                     Text("Vulkan · 推荐 26.3，26.2 为实验性支持")
-                    OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),label={Text("搜索版本号")},shape=RoundedCornerShape(12.dp),leadingIcon={Icon(Icons.Default.Search,null)},singleLine=true)
+                    OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),label={Text("搜索版本号")},shape=RoundedCornerShape(12.dp),leadingIcon={Icon(Glyph.Search,null)},singleLine=true)
                     holder.SaveableStateProvider("versions"){ VersionList(query,{game=it;step=1},{step=4}) }
                 }else ScrollPane(Modifier.fillMaxWidth()){
                     when(step){
                         1->listOf("vanilla","fabric","forge","neoforge").forEach { k->
-                            ActionRow(if(k=="vanilla")"原版" else k.replaceFirstChar{it.uppercase()},when(k){"vanilla"->"无模组加载器";"fabric"->"轻量模组支持";"forge"->"Forge 模组生态";else->"NeoForge 模组生态"},Icons.Default.Extension){
+                            ActionRow(if(k=="vanilla")"原版" else k.replaceFirstChar{it.uppercase()},when(k){"vanilla"->"无模组加载器";"fabric"->"轻量模组支持";"forge"->"Forge 模组生态";else->"NeoForge 模组生态"},Glyph.Blocks){
                                 loader=k
                                 if(name.isBlank())name="Minecraft "+game+" "+loader
                                 step=2

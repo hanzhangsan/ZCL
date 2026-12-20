@@ -4,8 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+
+
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -14,8 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.zcl.client.ui.ActionRow
-import com.zcl.client.ui.GroupedList
+
+
 
 @Composable
 internal fun InstanceDetailPage(
@@ -31,7 +31,7 @@ internal fun InstanceDetailPage(
     onDelete: () -> Unit,
 ) {
     Row(verticalAlignment=Alignment.CenterVertically) {
-        IconButton(onBack) { Icon(Icons.Default.ArrowBack, "返回") }
+        IconButton(onBack) { Icon(Glyph.ArrowLeft, "返回") }
         Text(instance.name, style=MaterialTheme.typography.headlineSmall, fontWeight=FontWeight.Bold)
     }
     Spacer(Modifier.height(16.dp))
@@ -42,7 +42,7 @@ internal fun InstanceDetailPage(
         Text(instance.loaderTitle+" · Minecraft "+instance.versionId, style=MaterialTheme.typography.titleMedium)
         Text(if(instance.isolated) "版本隔离已开启" else "与其他实例共享目录", color=MaterialTheme.colorScheme.onSurfaceVariant)
         Button(onPlay,Modifier.fillMaxWidth(),enabled=state==null||state.runtimeReady,shape=RoundedCornerShape(12.dp)) {
-            Icon(Icons.Default.PlayArrow,null)
+            Icon(Glyph.Play,null)
             Spacer(Modifier.width(8.dp))
             Text("启动此实例")
         }
@@ -80,7 +80,7 @@ internal fun InstanceDetailPage(
     Text("实例操作",style=MaterialTheme.typography.titleLarge)
     Spacer(Modifier.height(8.dp))
     GroupedList {
-        ActionRow("复制此实例","保留模组、配置与存档，运行时文件共享",Icons.Default.ContentCopy) { if(!instanceBusy) onDuplicate() }
+        ActionRow("复制此实例","保留模组、配置与存档，运行时文件共享",Glyph.Copy) { if(!instanceBusy) onDuplicate() }
     }
     var confirmDelete by rememberSaveable(instance.id) { mutableStateOf(false) }
     Spacer(Modifier.height(12.dp))

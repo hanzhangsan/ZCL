@@ -3,16 +3,16 @@ package com.zcl.client
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+
+
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.zcl.client.ui.ActionRow
-import com.zcl.client.ui.GroupedList
+
+
 import java.io.File
 
 @Composable
@@ -46,7 +46,7 @@ private fun ModsPage(state:InstallState,instances:List<Instance>,activeId:String
     Spacer(Modifier.height(16.dp))
     Row(verticalAlignment=Alignment.CenterVertically) {
         Text("已安装",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge)
-        IconButton(onRefresh) { Icon(Icons.Default.Refresh,"刷新") }
+        IconButton(onRefresh) { Icon(Glyph.RefreshCw,"刷新") }
     }
     val blocked=state.mods.filter { isBlockedMod(it.name)&&!it.name.endsWith(".disabled") }
     if(blocked.isNotEmpty()) Text("冲突：${blocked.joinToString { it.name.removeSuffix(".disabled") }} 与 Sodium/Vulkan 不兼容，请在启动前禁用。",
@@ -56,7 +56,7 @@ private fun ModsPage(state:InstallState,instances:List<Instance>,activeId:String
         state.mods.forEach { mod ->
             val disabled=mod.name.endsWith(".disabled")
             ActionRow(mod.name.removeSuffix(".disabled"),if(disabled) "已禁用" else humanBytes(state.modBytes[mod]?:0),
-                Icons.Default.Extension) { selected=if(selected==mod.absolutePath) "" else mod.absolutePath }
+                Glyph.Blocks) { selected=if(selected==mod.absolutePath) "" else mod.absolutePath }
             if(selected==mod.absolutePath) Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=8.dp),
                 horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 OutlinedButton({onToggle(mod)},Modifier.weight(1f),shape=RoundedCornerShape(12.dp)) { Text(if(disabled) "启用" else "禁用") }

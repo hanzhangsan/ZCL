@@ -3,8 +3,8 @@ package com.zcl.client
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
+
+
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -14,17 +14,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.zcl.client.download.DownloadProgress
-import com.zcl.client.ui.SegmentedButtons
+
 
 @Composable
 internal fun DownloadCenter(l:LauncherState,dismiss:()->Unit) {
     var tab by rememberSaveable { mutableIntStateOf(if(l.downloadRunning||l.modImportRunning||l.modInstallRunning) 0 else if(l.projectError.isNotBlank()||l.downloadError.isNotEmpty()||l.modImportError.isNotEmpty()) 2 else 1) }
     Dialog(dismiss) {
-        Surface(shape=RoundedCornerShape(20.dp),color=MaterialTheme.colorScheme.surface) {
-            Column(Modifier.fillMaxWidth().padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        Surface(shape=RoundedCornerShape(32.dp),color=MaterialTheme.colorScheme.surface) {
+            Column(Modifier.fillMaxWidth().height(460.dp).padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     Text("下载中心",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge)
-                    IconButton(dismiss) { Icon(Icons.Default.Close,"关闭") }
+                    IconButton(dismiss) { Icon(Glyph.X,"关闭") }
                 }
                 SegmentedButtons(listOf("进行中","已完成","失败"),tab) { tab=it }
                 val available=listOf(false,true).filter { cloud ->
@@ -34,7 +34,7 @@ internal fun DownloadCenter(l:LauncherState,dismiss:()->Unit) {
                     when(tab) { 0->running; 1->!running&&error.isEmpty()&&progress!=null; else->error.isNotEmpty() }
                 }
                 val project=when(tab) { 0->l.modInstallRunning; 1->l.projectResult.isNotEmpty(); else->l.projectError.isNotEmpty() }
-                Box(Modifier.fillMaxWidth().height(308.dp),contentAlignment=Alignment.Center) {
+                Box(Modifier.fillMaxWidth().weight(1f),contentAlignment=Alignment.Center) {
                     if(available.isEmpty()&&!project) FeatureEmpty(listOf("暂无进行中的下载","暂无已完成的任务","暂无失败任务")[tab])
                     else ScrollPane(Modifier.fillMaxSize()) {
                         if(project) TaskCard("Modrinth",l.projectProgress,l.projectError,tab==1,l.projectResult) { l.retryProjectInstall(); if(l.modInstallRunning) tab=0 }

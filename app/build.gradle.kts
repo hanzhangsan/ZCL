@@ -176,6 +176,7 @@ android {
     }
 
     buildTypes {
+        debug { applicationIdSuffix = ".parity" }
         release {
             isMinifyEnabled = false
             if (keystorePropsFile.exists()) {
