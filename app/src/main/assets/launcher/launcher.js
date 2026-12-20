@@ -58,7 +58,16 @@ function toast(t){const el=toastEl;el.textContent=t;(dlg.open?dlg:document.body)
 function request(action,args={}){
  if(!window.Zcl?.postMessage){toast('启动器连接不可用');return Promise.resolve(null)}
  const id=String(++seq);
- return new Promise(resolve=>{pending.set(id,resolve);try{window.Zcl.postMessage(JSON.stringify({id,action,args}))}catch(e){pending.delete(id);toast('操作失败');resolve(null)}});
+ return new Promise(resolve=>{
+  const timer=setTimeout(()=>{
+   if(!pending.delete(id))return;
+   toast(action==='step'?'启动器未响应，请重试':'请求超时，请确认操作结果');
+   resolve(null);
+  },action==='step'?8000:120000);
+  pending.set(id,value=>{clearTimeout(timer);resolve(value)});
+  try{window.Zcl.postMessage(JSON.stringify({id,action,args}))}
+  catch(e){pending.get(id)?.(null);pending.delete(id);toast('操作失败')}
+ });
 }
 function receive(event){
  let msg;try{msg=typeof event.data==='string'?JSON.parse(event.data):event.data}catch{return}

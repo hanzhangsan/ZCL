@@ -37,6 +37,7 @@
             android:process=":game"
             android:screenOrientation="sensorLandscape"
             android:windowSoftInputMode="adjustNothing" />
+        <service android:name=".LauncherLogicService" android:exported="false" />
         <service android:name=".LoaderInstallService" android:exported="false" android:process=":installer" />
     </application>
 </manifest>

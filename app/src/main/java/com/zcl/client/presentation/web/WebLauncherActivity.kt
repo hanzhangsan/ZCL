@@ -3,6 +3,8 @@ package com.zcl.client
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
+import android.content.ComponentName
+import android.content.ServiceConnection
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.*
@@ -35,7 +37,20 @@ internal fun Messenger.deliver(code:Int,payload:String="",callback:Messenger?=nu
         true
     } catch (_:RemoteException){false}
 
+// The activity in the default process is stopped behind :ui. A bound service
+// lets Android account for the visible client's dependency on the logic process.
+// The actual commands still require the session Messenger and the same UID.
+class LauncherLogicService : android.app.Service() {
+    private val lifetime = Binder()
+    override fun onBind(intent: Intent): IBinder = lifetime
+}
+
 class WebLauncherActivity : Activity() {
+    private var bound = false
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName, service: IBinder) = Unit
+        override fun onServiceDisconnected(name: ComponentName) = Unit
+    }
     private var page:WebView?=null
     private val packet=StringBuilder()
     private var channel:JavaScriptReplyProxy?=null
@@ -96,6 +111,7 @@ class WebLauncherActivity : Activity() {
         if(binder==null||!binder.isBinderAlive){lost.binderDied();return}
         host=Messenger(binder)
         try { binder.linkToDeath(lost,0) } catch(_:RemoteException){lost.binderDied();return}
+        bound = bindService(Intent(this, LauncherLogicService::class.java), connection, BIND_AUTO_CREATE)
         host.deliver(HELLO,callback=events)
         runCatching { load() }.onFailure { failure() }
         // PhoneWindow requires an installed decor before accessing its insets controller.
@@ -178,6 +194,7 @@ class WebLauncherActivity : Activity() {
     override fun onDestroy(){
         if(::host.isInitialized) runCatching { host.binder.unlinkToDeath(lost,0) }
         teardown()
+        if (bound) unbindService(connection)
         super.onDestroy()
     }
 }
