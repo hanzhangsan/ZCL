@@ -28,11 +28,12 @@ import kotlinx.coroutines.launch
 internal fun Library(l:LauncherState,wide:Boolean,create:()->Unit,play:(String?)->Unit){
     var query by rememberSaveable { mutableStateOf("") }
     var loader by rememberSaveable { mutableStateOf("") }
-    var menu by remember { mutableStateOf(false) }
+    var config by rememberSaveable {mutableStateOf("")}
     val matches=l.instances.filter { (it.name.contains(query.trim(),true)||it.versionId.contains(query.trim(),true))&&(loader.isEmpty()||it.loaderKind==loader) }
     val selected=(l.instanceDetail?.takeIf { !wide || it in matches })?:if(wide) matches.firstOrNull{it.id==l.activeInstanceId}?:matches.firstOrNull() else null
     BackHandler(l.instanceDetail!=null){l.closeInstanceDetail()}
     Row(verticalAlignment=Alignment.CenterVertically){
+        if(!wide&&selected!=null)IconButton(l::closeInstanceDetail){Icon(Glyph.ArrowLeft,"返回")}
         Text("游戏库",Modifier.weight(1f),style=MaterialTheme.typography.headlineLarge)
         Button(create,Modifier.heightIn(min=48.dp),shape=RoundedCornerShape(30.dp)){ Icon(Glyph.Plus,null);Spacer(Modifier.width(8.dp));Text("新建实例") }
     }
@@ -47,23 +48,19 @@ internal fun Library(l:LauncherState,wide:Boolean,create:()->Unit,play:(String?)
             LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)){
                 items(matches,key={it.id}){g->
                     val icon=instanceIcons.getOrNull(l.instanceIcon(g.id))?:Glyph.Layers
-                    ActionRow(g.name,g.versionId+" · "+g.loaderTitle,if(g.id==l.activeInstanceId) Glyph.CircleCheck else icon){l.openInstanceDetail(g.id)}
+                    ChoiceRow(g.name,g.versionId+" · "+g.loaderTitle,icon,g.id==l.activeInstanceId){l.openInstanceDetail(g.id)}
                 }
             }
         }
         if(selected!=null) key(selected.id){
             ScrollPane(Modifier.weight(if(wide)1.3f else 1f)){
-                val active=selected.id==l.activeInstanceId
-                if(!active) FilledTonalButton({l.selectInstance(selected.id)},enabled=!l.instanceBusy){Text("设为当前实例")}
-                else Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                    FilledTonalButton({l.navigate(Page.Mods)}){Text("模组管理")}
-                    FilledTonalButton({l.navigate(Page.Settings)}){Text("游戏设置")}
-                }
-                InstanceDetailPage(selected,if(active)l.install else null,l.renderHeight,l.memoryMb,
-                    {if(wide)l.navigate(Page.Home) else l.closeInstanceDetail()},{play(selected.id)},
-                    {l.duplicateInstance(selected.id)},l.instanceBusy,!l.instanceBusy&&!l.downloadRunning&&!l.modImportRunning&&!l.modrinthRunning,
-                    {l.deleteInstance(selected.id)})
+                InstanceDetailPage(l,selected){config=selected.id}
             }
+        }else if(wide){
+            Box(Modifier.weight(1.3f)){ FeatureEmpty("点击「新建实例」安装游戏。") }
         }
+    }
+    l.instances.firstOrNull { it.id==config }?.let { instance->
+        InstanceConfiguration(l,instance){config=""}
     }
 }

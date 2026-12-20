@@ -27,6 +27,8 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun Dashboard(l:LauncherState,wide:Boolean,play:(String?)->Unit,account:()->Unit,switch:()->Unit,create:()->Unit,downloads:()->Unit){
     val g=l.activeInstance
+    var configuring by rememberSaveable {mutableStateOf(false)}
+    if(configuring&&g!=null)InstanceConfiguration(l,g){configuring=false}
     val user=l.activeAccount
     val busy=l.downloadRunning||l.modImportRunning
     val accountRow:@Composable ()->Unit={CurrentUserRow(l,account)}
@@ -45,13 +47,17 @@ internal fun Dashboard(l:LauncherState,wide:Boolean,play:(String?)->Unit,account
                 val action=when {
                     l.launchPending->"正在启动…"
                     busy->"查看下载进度"
-                    g==null||unsupported->"新建实例"
+                    g==null->"创建第一个实例"
+                    unsupported->"新建兼容实例"
                     !l.install.jreReady->"修复运行环境"
                     !ready->"继续安装"
                     else->"启动游戏"
                 }
-                if(g!=null && ready && !unsupported) Text("准备就绪",Modifier.background(MaterialTheme.colorScheme.secondaryContainer,RoundedCornerShape(20.dp)).padding(horizontal=12.dp,vertical=6.dp),color=MaterialTheme.colorScheme.primary)
-                if(unsupported) Text("此版本不受支持，原有文件已保留。")
+                if(g==null)Text("选择游戏版本，开始一段新的旅程。")
+                else Row(Modifier.background(MaterialTheme.colorScheme.secondaryContainer,RoundedCornerShape(20.dp)).padding(horizontal=12.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                    Icon(when{busy->Glyph.Download;ready&&!unsupported->Glyph.CircleCheck;else->Glyph.TriangleAlert},null,Modifier.size(16.dp))
+                    Text(when{unsupported->"版本不支持";busy->"安装中";l.downloadError.isNotBlank()->"安装失败";ready->"准备就绪";else->"待安装"},fontSize=13.sp)
+                }
                 if(l.maintenanceMessage.isNotBlank()) Text(l.maintenanceMessage)
                 Button({
                     when{
@@ -74,13 +80,14 @@ internal fun Dashboard(l:LauncherState,wide:Boolean,play:(String?)->Unit,account
             ActionRow("重新授权","登录已过期，启动时会尝试自动刷新",Glyph.User,account)
         }
         if(g!=null){
-            ActionRow("模组管理","已安装 "+l.install.mods.size+" 个",Glyph.Blocks){l.navigate(Page.Mods)}
-            ActionRow("实例设置","名称与运行配置",Glyph.Settings){l.openInstanceDetail(g.id)}
+            ActionRow("模组管理",l.install.mods.size.toString()+" 个已安装",Glyph.Blocks){l.navigate(Page.Mods)}
+            ActionRow("实例设置","名称与运行配置",Glyph.Settings){configuring=true}
 
-        }else ActionRow("探索模组","Modrinth",Glyph.Compass){l.navigate(Page.Explore)}
+        }else ActionRow("探索模组","浏览 Modrinth",Glyph.Compass){l.navigate(Page.Explore)}
         if(wide) ActionRow("下载中心","查看任务",Glyph.Download,downloads)
         }
         if(g!=null)TextButton(switch,Modifier.fillMaxWidth()){Text("切换或添加实例")}
+        else TextButton({l.navigate(Page.Instances)},Modifier.fillMaxWidth()){Text("打开游戏库")}
     }
     if(wide) Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(24.dp)){
         ScrollPane(Modifier.weight(if(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp>=840)1.75f else 1.4f)){hero()}

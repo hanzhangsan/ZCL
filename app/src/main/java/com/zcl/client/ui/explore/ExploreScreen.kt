@@ -1,6 +1,7 @@
 package com.zcl.client
 
 import androidx.compose.foundation.*
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 
@@ -35,7 +36,7 @@ internal fun ExploreScreen(l:LauncherState,wide:Boolean,switch:()->Unit,create:(
                 Text(hit.title,style=MaterialTheme.typography.headlineSmall)
                 Text(hit.description,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("${hit.downloads} 次下载",style=MaterialTheme.typography.bodyMedium)
-                Text(if(match) "目标："+g?.name.orEmpty() else "需要选择匹配版本和加载器的实例")
+                ActionRow(g?.name?:"新建实例",if(match)"安装目标" else "需要选择匹配版本和加载器的实例",Glyph.Layers,if(g==null)create else switch)
                 Button({l.installModrinth(hit.projectId)},Modifier.fillMaxWidth(),enabled=match&&!l.modrinthRunning&&!l.instanceBusy,
                     shape=RoundedCornerShape(12.dp)) { Text("安装模组及必要依赖") }
                 TextButton({project=""}) { Text("关闭详情") }
@@ -45,40 +46,40 @@ internal fun ExploreScreen(l:LauncherState,wide:Boolean,switch:()->Unit,create:(
     Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(24.dp)) {
         if(wide||hit==null) Column(Modifier.weight(if(wide&&hit!=null) .8f else 1f).verticalScroll(rememberScrollState()),
             verticalArrangement=Arrangement.spacedBy(12.dp)) {
-            Text("探索",style=MaterialTheme.typography.headlineMedium)
+            Text("探索",style=MaterialTheme.typography.headlineLarge)
             Text("Modrinth · 搜索与安装模组",color=MaterialTheme.colorScheme.onSurfaceVariant)
-            GroupedList {
-                ActionRow(g?.name?:"新建实例",if(g!=null) "匹配 "+g.versionId+" · "+g.loaderTitle else "选择目标游戏版本与加载器",Glyph.Layers,if(g==null) create else switch)
-            }
-            if(g?.loaderKind=="vanilla") Text("安装模组需要带加载器的实例。",color=MaterialTheme.colorScheme.onSurfaceVariant)
-            OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),label={Text("搜索 Modrinth")},singleLine=true,
+            OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),label={Text("搜索模组")},singleLine=true,
                 shape=RoundedCornerShape(12.dp),leadingIcon={Icon(Glyph.Search,null)},
                 trailingIcon={IconButton({searched=game+":"+kind;project="";l.searchModrinth(query,game,kind)},enabled=!l.modrinthRunning&&query.isNotBlank()){Icon(Glyph.ArrowRight,"搜索")}})
-            FeatureFilter("游戏版本",game,ClientLoader.versions,!l.modrinthRunning) {game=it;project=""}
-            FeatureFilter("加载器",kind,listOf("vanilla","fabric","forge","neoforge"),!l.modrinthRunning) {kind=it;project=""}
+            Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                Box(Modifier.weight(1f)){FeatureFilter("游戏版本",game,ClientLoader.versions,!l.modrinthRunning) {game=it;project=""}}
+                Box(Modifier.weight(1f)){FeatureFilter("加载器",kind,listOf("vanilla","fabric","forge","neoforge"),!l.modrinthRunning) {kind=it;project=""}}
+            }
             if(l.modrinthRunning) LinearProgressIndicator(Modifier.fillMaxWidth())
             if(l.modrinthMessage.isNotBlank()) Text(l.modrinthMessage,style=MaterialTheme.typography.bodySmall)
-            if(results.isNotEmpty()) GroupedList {
-                results.forEach { result ->
-                    ActionRow(result.title,result.description.take(86),Glyph.Blocks) {project=result.projectId}
+            if(results.isNotEmpty()) {
+                val count=if(wide&&hit==null)2 else 1
+                results.chunked(count).forEach { line->
+                    Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                        line.forEach { result->
+                            Box(Modifier.weight(1f)){ActionRow(result.title,result.description.take(86),Glyph.Blocks){project=result.projectId}}
+                        }
+                        if(line.size<count)Spacer(Modifier.weight(1f))
+                    }
                 }
             } else if(!l.modrinthRunning) FeatureEmpty(if(searched.isBlank()) "搜索 Modrinth 模组" else "暂无匹配的模组")
         }
         if(wide&&hit!=null) Column(Modifier.weight(1.3f).verticalScroll(rememberScrollState()).padding(16.dp)) { details() }
     }
-    if(!wide&&hit!=null) Dialog({project=""}) {
-        Surface(shape=RoundedCornerShape(20.dp),color=MaterialTheme.colorScheme.surface) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) { details() }
-        }
-    }
+    if(!wide&&hit!=null) AdaptiveDialog("模组详情",{project=""}) { details() }
 }
 
 @Composable
 internal fun FeatureFilter(label:String,selected:String,options:List<String>,enabled:Boolean=true,onSelect:(String)->Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        OutlinedButton({open=true},Modifier.fillMaxWidth(),enabled=enabled,shape=RoundedCornerShape(12.dp)) {
-            Text("$label · $selected",Modifier.weight(1f))
+        OutlinedButton({open=true},Modifier.fillMaxWidth().heightIn(min=48.dp),enabled=enabled,shape=RoundedCornerShape(16.dp)) {
+            Text(selected,Modifier.weight(1f),maxLines=1)
             Icon(Glyph.ChevronDown,null)
         }
         DropdownMenu(open,{open=false},modifier=Modifier.widthIn(min=200.dp).background(MaterialTheme.colorScheme.surface)) {
