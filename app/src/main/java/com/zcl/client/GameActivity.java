@@ -1,5 +1,9 @@
 package com.zcl.client;
 
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.os.Bundle;
 import android.os.Build;
 import android.os.Handler;
@@ -32,6 +36,63 @@ public final class GameActivity extends SDLActivity {
     static {
         System.loadLibrary("zclgamehost");
         System.loadLibrary("zclg1");
+    }
+
+    private static final String GAME_READY = "com.zcl.client.GAME_READY";
+    private static final String UI_RELEASED = "com.zcl.client.UI_RELEASED";
+    private static final String SESSION = "zclSession";
+    private final java.util.concurrent.CountDownLatch uiReleased = new java.util.concurrent.CountDownLatch(1);
+    private volatile boolean gateClosed;
+    private boolean receiverRegistered;
+    private volatile boolean released;
+    private long readyDeadline;
+    private final Runnable repeatReady = this::announceReady;
+    private String handoffSession;
+    private LoadingGateView loadingView;
+    private final BroadcastReceiver releaseReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (handoffSession == null || !handoffSession.equals(intent.getStringExtra(SESSION))) return;
+            if (UI_RELEASED.equals(intent.getAction())) {
+                released = true;
+                surfaceHandler.removeCallbacks(repeatReady);
+                uiReleased.countDown();
+            } else if ("com.zcl.client.GAME_QUERY".equals(intent.getAction()) && !gateClosed) {
+                sendBroadcast(new Intent("com.zcl.client.GAME_ALIVE").setPackage(getPackageName())
+                        .putExtra(SESSION, handoffSession));
+            }
+        }
+    };
+
+    private void prepareHandoff() {
+        handoffSession = getIntent().getStringExtra(SESSION);
+        if (handoffSession == null || handoffSession.isEmpty()) return;
+        IntentFilter filter = new IntentFilter(UI_RELEASED);
+        filter.addAction("com.zcl.client.GAME_QUERY");
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(releaseReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(releaseReceiver, filter);
+        receiverRegistered = true;
+    }
+
+    private void loadingFrameCommitted() {
+        readyDeadline = SystemClock.uptimeMillis() + 45_000L;
+        announceReady();
+    }
+
+    private void announceReady() {
+        if (gateClosed || released || handoffSession == null || handoffSession.isEmpty()) return;
+        if (SystemClock.uptimeMillis() >= readyDeadline) return;
+        sendBroadcast(new Intent(GAME_READY).setPackage(getPackageName()).putExtra(SESSION, handoffSession));
+        surfaceHandler.removeCallbacks(repeatReady);
+        surfaceHandler.postDelayed(repeatReady, 1000L);
+    }
+
+    private void removeLoadingView() {
+        if (loadingView != null) {
+            if (loadingView.getParent() instanceof android.view.ViewGroup) {
+                ((android.view.ViewGroup) loadingView.getParent()).removeView(loadingView);
+            }
+            loadingView = null;
+        }
     }
 
     private TextView overlay;
@@ -92,6 +153,14 @@ public final class GameActivity extends SDLActivity {
 
     @Override
     protected void onDestroy() {
+        gateClosed = true;
+        surfaceHandler.removeCallbacks(repeatReady);
+        uiReleased.countDown();
+        if (receiverRegistered) {
+            unregisterReceiver(releaseReceiver);
+            receiverRegistered = false;
+        }
+        removeLoadingView();
         if (performance != null) performance.finish();
         stopSurfaceTimeout();
         surfaceHandler.removeCallbacks(frameProbe);
@@ -296,6 +365,19 @@ public final class GameActivity extends SDLActivity {
     @Override
     protected void main() {
         String result;
+        try {
+            if (handoffSession != null && !handoffSession.isEmpty()) {
+                if (!uiReleased.await(45, java.util.concurrent.TimeUnit.SECONDS) || gateClosed) {
+                    result = "失败：启动界面交接超时";
+                    completeMain(result);
+                    return;
+                }
+            }
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            completeMain("失败：启动已取消");
+            return;
+        }
         String loaderKind = getIntent().getStringExtra("loaderKind");
         boolean fabric = "fabric".equals(loaderKind)
                 || (loaderKind == null && getIntent().getBooleanExtra("fabric", false));
@@ -304,6 +386,10 @@ public final class GameActivity extends SDLActivity {
         } else {
             result = nativeRunSdlVulkanDemo();
         }
+        completeMain(result);
+    }
+
+    private void completeMain(String result) {
         synchronized (this) {
             vmStarting = false;
             if (result.startsWith("OK") && frameReady) recordLaunch("exited", "");
@@ -313,6 +399,9 @@ public final class GameActivity extends SDLActivity {
         final String shown = graphicsPreflightFailed
                 ? result + "\n图形能力检查未通过。请查看「日志 → 图形能力」。" : result;
         runOnUiThread(() -> {
+            gateClosed = true;
+            surfaceHandler.removeCallbacks(repeatReady);
+            removeLoadingView();
             if (overlay != null) {
                 overlay.setVisibility(View.VISIBLE);
                 overlay.setText(shown.startsWith("OK") ? shown : "G1/G2：" + shown);
@@ -351,7 +440,7 @@ public final class GameActivity extends SDLActivity {
     }
 
     private synchronized void firstFrame() {
-        if (frameReady || launchSession == null || !vmStarting) return;
+        if (frameReady || !vmStarting) return;
         recordLaunch("ready", "");
         frameReady = true;
         if (useSurfaceView && surfaceMarker != null) {
@@ -361,6 +450,7 @@ public final class GameActivity extends SDLActivity {
                 Log.w("ZCLPerformance", "Cannot clear SurfaceView startup marker");
             }
         }
+        runOnUiThread(this::removeLoadingView);
         if (overlay != null && !nativeInputBridgeFailed()) overlay.setVisibility(View.GONE);
     }
 
@@ -819,6 +909,7 @@ public final class GameActivity extends SDLActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        prepareHandoff();
         performanceCapture = getIntent().getBooleanExtra("performanceCapture", false);
         launchSessionId = getIntent().getStringExtra(GameLaunchSession.EXTRA);
         if (launchSessionId != null) {
@@ -893,6 +984,12 @@ public final class GameActivity extends SDLActivity {
                 mLayout.addView(monitor, mp);
                 performance.setHud(monitor);
             }
+        }
+        if (handoffSession != null && !handoffSession.isEmpty() && mLayout != null) {
+            loadingView = new LoadingGateView(this, this::loadingFrameCommitted);
+            mLayout.addView(loadingView, new RelativeLayout.LayoutParams(
+                    RelativeLayout.LayoutParams.MATCH_PARENT, RelativeLayout.LayoutParams.MATCH_PARENT));
+            loadingView.bringToFront();
         }
     }
 
