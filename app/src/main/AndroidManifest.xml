@@ -25,6 +25,11 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".WebLauncherActivity" android:process=":ui" android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize" android:screenOrientation="fullUser" />
+        <activity android:name=".ControlEditorActivity" android:process=":ui" android:exported="false"
+            android:screenOrientation="sensorLandscape" android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".GameActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
