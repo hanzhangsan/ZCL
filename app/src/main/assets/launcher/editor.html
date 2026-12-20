@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;background:#20282b;color:#ecf1ed;font:14px system-ui,sans-serif}
+body{scrollbar-width:thin}button,select,input{font:inherit}button,select{color:#ecf1ed;background:#303b3e;border:1px solid #485558;border-radius:8px;padding:9px 10px;white-space:nowrap}
+button:disabled{opacity:.42}button.primary{background:#a8d9b9;color:#12261b;border-color:#a8d9b9;font-weight:650}
+#bar{height:100vh;display:flex;align-items:center;gap:7px;padding:7px 10px;overflow-x:auto;scrollbar-width:none}
+#title{font-weight:700;white-space:nowrap;margin-right:5px}#status{color:#a9b8b1;font-size:12px;white-space:nowrap}
+#panel{padding:12px;overflow-y:auto;height:100vh}h2{font-size:17px;margin:0 0 12px}h3{font-size:13px;color:#a8d9b9;margin:18px 0 8px}
+section{display:grid;gap:7px}section button{text-align:left;width:100%}.row{display:flex;gap:6px}.row>*{flex:1;min-width:0}
+label{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 0}input[type=checkbox],input[type=range]{accent-color:#a8d9b9}
+input[type=range]{width:100%}.muted{color:#a9b8b1;font-size:12px;overflow-wrap:anywhere}.hidden{display:none!important}
+</style></head><body>
+<nav id="bar" class="hidden">
+<button data-a="back">返回</button><span id="title">触控布局</span><span id="status"></span>
+<button data-a="undo" id="undo">撤销</button><button data-a="redo" id="redo">重做</button>
+<button data-a="add">新增</button><button data-a="panel" id="panelBtn">属性</button>
+<button data-a="presets">预设</button><button class="primary" data-a="save">保存</button>
+</nav>
+<main id="panel" class="hidden">
+<h2>布局属性</h2>
+<h3>保存范围</h3><div class="row"><button id="global">全局</button><button id="local">实例</button></div>
+<h3>选中按键</h3><div class="muted" id="selection">点击画布上的按键</div>
+<section id="selected" class="hidden">
+<div class="muted" id="binding"></div>
+<button data-a="binding">设置键位</button><button data-a="icon">内置图标</button>
+<button data-a="text">文字图标</button><button data-a="image">导入图片</button>
+<label>大小 <span id="sizeText"></span></label><input id="size" type="range" min=".04" max=".4" step=".001">
+<div class="row"><button data-a="resetButton">重置</button><button data-a="duplicate">复制</button></div>
+<button data-a="delete">删除选中</button>
+</section>
+<h3>画布与触控</h3>
+<label>多选<input type="checkbox" data-toggle="multi"></label>
+<label>试用<input type="checkbox" data-toggle="trial"></label>
+<label>显示网格<input type="checkbox" data-toggle="grid"></label>
+<label>中心吸附<input type="checkbox" data-toggle="center"></label>
+<label>按键吸附<input type="checkbox" data-toggle="snap"></label>
+<label>触感反馈<input type="checkbox" data-toggle="haptics"></label>
+<h3>布局文件</h3><section>
+<button data-a="import">导入并预览</button><button data-a="export">导出布局</button>
+<button data-a="share">导出并分享</button><button data-a="backup">备份 V1</button><button data-a="restore">恢复 V1</button>
+<button data-a="inherit" id="inherit">改用全局布局</button><button data-a="reset">恢复默认</button>
+<button data-a="advanced">完整编辑器与高级属性</button>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+function send(action,value){editor.send(JSON.stringify({action,value}))}
+document.querySelectorAll('[data-a]').forEach(b=>b.addEventListener('click',()=>send(b.dataset.a)));
+document.querySelectorAll('[data-toggle]').forEach(b=>b.addEventListener('change',()=>send(b.dataset.toggle,b.checked)));
+$('global').onclick=()=>send('scope',false);$('local').onclick=()=>send('scope',true);
+$('size').oninput=()=>{$('sizeText').textContent=Math.round(+$('size').value*100)+'%';send('sizePreview',+$('size').value)};
+$('size').onchange=()=>send('size',+$('size').value);
+function render(s){
+ $('bar').classList.toggle('hidden',s.panel!=='toolbar');$('panel').classList.toggle('hidden',s.panel!=='properties');
+ $('status').textContent=s.dirty?'未保存':'已保存';$('undo').disabled=!s.undo;$('redo').disabled=!s.redo;
+ $('panelBtn').textContent=s.panelVisible?'收起属性':'展开属性';
+ $('local').disabled=!s.hasInstance;$('global').classList.toggle('primary',!s.own);$('local').classList.toggle('primary',s.own);
+ $('inherit').disabled=!s.own||!s.exists;
+ $('selection').textContent=s.count?('已选 '+s.count+' 个按键'):'点击画布上的按键';
+ $('selected').classList.toggle('hidden',!s.count);$('binding').textContent=s.binding+' · '+s.icon;
+ $('size').min=s.minSize;$('size').max=s.maxSize;$('size').value=s.size;$('sizeText').textContent=Math.round(s.size*100)+'%';
+ document.querySelectorAll('[data-toggle]').forEach(b=>b.checked=!!s[b.dataset.toggle]);
+}
+</script></body></html>
