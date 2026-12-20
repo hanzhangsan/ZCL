@@ -39,7 +39,7 @@ import com.google.android.material.color.utilities.Scheme
 import kotlinx.coroutines.flow.catch
 import java.io.IOException
 
-private val Context.visualStore by preferencesDataStore("launcher_appearance")
+internal val Context.visualStore by preferencesDataStore("launcher_appearance")
 internal val seeds = listOf("397A4A","008673","727A35","C66A20","A87500","B7455D","896348","626661")
 private val labels = listOf("森林绿","薄荷青","橄榄绿","暖橙","琥珀黄","玫瑰红","胡桃棕","石墨灰")
 internal class Appearance(val data: Preferences, val update: (String,String)->Unit) {
