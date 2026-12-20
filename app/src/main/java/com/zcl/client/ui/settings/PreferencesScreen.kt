@@ -26,22 +26,22 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
 
 @Composable
-private fun SettingSwitch(label:String,value:Boolean,update:(Boolean)->Unit){
+internal fun SettingSwitch(label:String,value:Boolean,update:(Boolean)->Unit){
     ListItem(headlineContent={Text(label)},trailingContent={Switch(value,update)},
         modifier=Modifier.clip(RoundedCornerShape(20.dp)).clickable {update(!value)},
         colors=ListItemDefaults.colors(containerColor=MaterialTheme.colorScheme.surfaceContainer))
 }
 
 @Composable
-internal fun PreferencesScreen(l:LauncherState,wide:Boolean,g1:()->Unit){
+internal fun PreferencesScreen(l:LauncherState,wide:Boolean,g1:()->Unit,downloads:()->Unit){
     val names=listOf("外观与布局","账户管理","游戏设置","操作与控制","性能设置","存储与维护","日志与诊断","关于","高级实验选项")
-    val icons=listOf(Icons.Default.Palette,Icons.Default.AccountCircle,Icons.Default.SportsEsports,Icons.Default.TouchApp,
-        Icons.Default.Speed,Icons.Default.Storage,Icons.Default.Description,Icons.Default.Info)
+    val icons=listOf(Glyph.Palette,Glyph.User,Glyph.Gamepad2,Glyph.MousePointer2,
+        Glyph.Gauge,Glyph.HardDrive,Glyph.FileText,Glyph.Info)
     var selected by rememberSaveable {mutableIntStateOf(-1)}
-    val index=when(l.settingsRoute){SettingsRoute.Logs->6;SettingsRoute.About->7;else->selected.coerceAtLeast(0)}
+    val index=when(l.settingsRoute){SettingsRoute.Accounts->1;SettingsRoute.Logs->6;SettingsRoute.About->7;else->selected.coerceAtLeast(0)}
     fun back(){
         when{
-            l.settingsRoute!=null->l.closeSettingsRoute()
+            l.settingsRoute!=null->{if(l.settingsRoute==SettingsRoute.About)selected=-1;l.closeSettingsRoute()}
             selected==8->selected=4
             selected>=0->selected=-1
             else->l.navigate(Page.Home)
@@ -49,21 +49,21 @@ internal fun PreferencesScreen(l:LauncherState,wide:Boolean,g1:()->Unit){
     }
     BackHandler { back() }
     if(wide||selected<0&&l.settingsRoute==null)Text("设置",style=MaterialTheme.typography.headlineLarge)
-    Row(Modifier.fillMaxSize().padding(top=10.dp),horizontalArrangement=Arrangement.spacedBy(16.dp)){
-        if(wide||selected<0&&l.settingsRoute==null)ScrollPane(Modifier.weight(1f)){
-            icons.forEachIndexed { n,icon->
-                ActionRow(names[n],icon=icon){
+    Row(Modifier.fillMaxSize().padding(top=10.dp),horizontalArrangement=Arrangement.spacedBy(24.dp)){
+        if(wide||selected<0&&l.settingsRoute==null)ScrollPane(Modifier.weight(.8f)){
+            GroupedList { icons.forEachIndexed { n,icon->
+                ChoiceRow(names[n],icon=icon,selected=wide&&(if(index==8)4 else index)==n){
                     selected=n;l.closeSettingsRoute()
                     if(n==7)l.openSettingsRoute(SettingsRoute.About)
-                }
+                } }
             }
         }
         if(wide||selected>=0||l.settingsRoute!=null) key(index,l.settingsRoute) {
-            ScrollPane(Modifier.weight(if(wide)1.65f else 1f)){
+            ScrollPane(Modifier.weight(if(wide)1.3f else 1f)){
                 Row(verticalAlignment=Alignment.CenterVertically){
                     if(!wide||index==8||l.settingsRoute==SettingsRoute.Logs)IconButton({
                         if(index==7){l.closeSettingsRoute();selected=-1}else back()
-                    }){Icon(Icons.Default.ArrowBack,"返回")}
+                    }){Icon(Glyph.ArrowLeft,"返回")}
                     Text(l.settingsRoute?.title?:names[index],style=MaterialTheme.typography.headlineSmall)
                 }
                 if(l.settingsRoute==SettingsRoute.Logs){
@@ -76,18 +76,18 @@ internal fun PreferencesScreen(l:LauncherState,wide:Boolean,g1:()->Unit){
                     0->AppearancePanel()
                     1->AccountRoute(l)
                     3->{
-                        ActionRow("触控键位","编辑全局或实例布局",Icons.Default.TouchApp){l.openSettingsRoute(SettingsRoute.TouchControls)}
+                        ActionRow("触控键位","编辑全局或实例布局",Glyph.MousePointer2){l.openSettingsRoute(SettingsRoute.TouchControls)}
                         SettingSwitch("事件输入",l.eventInput,l::changeEventInput)
                         TouchOptions()
                     }
                     4->{
                         PerformancePanel(l)
                         SettingSwitch("性能采集",l.performanceCapture,l::changePerformanceCapture)
-                        ActionRow("高级实验选项","线程亲和性与画面合成",Icons.Default.Tune){selected=8}
+                        ActionRow("高级实验选项","线程亲和性与画面合成",Glyph.SlidersHorizontal){selected=8}
                     }
                     6->{
-                        ActionRow("查看日志","启动、图形和崩溃报告",Icons.Default.Description){l.openSettingsRoute(SettingsRoute.Logs)}
-                        SettingsRoute(l,index)
+                        ActionRow("查看日志","启动、图形和崩溃报告",Glyph.FileText){l.openSettingsRoute(SettingsRoute.Logs)}
+                        SettingsContent(l,index,downloads)
                     }
                     7->{Brand();AboutPage(l.install)}
                     8->{
@@ -96,7 +96,7 @@ internal fun PreferencesScreen(l:LauncherState,wide:Boolean,g1:()->Unit){
                         SettingSwitch("SurfaceView 合成",l.surfaceViewExperiment,l::changeSurfaceViewExperiment)
                         Text("实验选项在下次启动时生效。画面异常时请关闭独立合成层。")
                     }
-                    else->SettingsRoute(l,index)
+                    else->SettingsContent(l,index,downloads)
                 }
             }
         }
@@ -195,7 +195,7 @@ private fun PerformancePanel(l: LauncherState) {
             }
             if (result.isNotBlank()) Text(result, style = MaterialTheme.typography.bodyMedium)
             matches.forEach { (id, version) ->
-                ActionRow(id, version, Icons.Default.Download) { if (!l.modrinthRunning) pending = id }
+                ActionRow(id, version, Glyph.Download) { if (!l.modrinthRunning) pending = id }
             }
             if (l.modrinthMessage.isNotBlank()) Text(l.modrinthMessage)
             pending?.let { id ->

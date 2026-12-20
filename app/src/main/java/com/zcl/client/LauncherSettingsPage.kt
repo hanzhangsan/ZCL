@@ -1,63 +1,31 @@
 package com.zcl.client
 
-import android.os.Build
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.zcl.client.ui.OreButton
-import com.zcl.client.ui.OreCard
-import com.zcl.client.ui.OreColors
-import com.zcl.client.ui.OreLabel
-import com.zcl.client.ui.OreSectionTitle
-import com.zcl.client.ui.OreStatRow
-import com.zcl.client.ui.OreValue
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.zcl.client.download.ClientLoader
+import kotlinx.coroutines.launch
 
-@Composable
-internal fun SettingsRoute(launcher: LauncherState, section: Int) {
-    SettingsPage(
-        section = section,
-        state = launcher.install,
-        renderHeight = launcher.renderHeight,
-        memoryMb = launcher.memoryMb,
-        onMemoryChange = launcher::setMemory,
-        onRenderHeightChange = launcher::changeRenderHeight,
-        onOptionChange = launcher::setOption,
-        parallel = launcher.modParallel,
-        onParallelChange = launcher::changeModParallel,
-        eventInput = launcher.eventInput,
-        onEventInputChange = launcher::changeEventInput,
-        performanceCapture = launcher.performanceCapture,
-        onPerformanceCaptureChange = launcher::changePerformanceCapture,
-        surfaceViewExperiment = launcher.surfaceViewExperiment,
-        onSurfaceViewExperimentChange = launcher::changeSurfaceViewExperiment,
-        coreExperiment = launcher.coreExperiment,
-        onCoreExperimentChange = launcher::changeCoreExperiment,
-        onOpenTouchControls = { launcher.openSettingsRoute(SettingsRoute.TouchControls) },
-        onOpenLogs = { launcher.openSettingsRoute(SettingsRoute.Logs) },
-        onOpenAbout = { launcher.openSettingsRoute(SettingsRoute.About) },
-        socReport = launcher.socReport,
-        socRunning = launcher.socRunning,
-        onRunSoc = launcher::runSocDiagnostics,
-        onRepairJre = launcher::repairJre,
-        onClearCache = launcher::clearDownloadCache,
-        maintenanceMessage = launcher.maintenanceMessage,
-    )
-}
+import android.os.Build
+import kotlin.math.roundToInt
 
 internal fun graphicsPresetLabel(preset: String): String = when (preset) {
     "fast" -> "流畅"
@@ -66,232 +34,58 @@ internal fun graphicsPresetLabel(preset: String): String = when (preset) {
     else -> "精细"
 }
 
+
 @Composable
-private fun SettingsPage(
-    section: Int,
-    state: InstallState,
-    renderHeight: Int,
-    memoryMb: Int,
-    onMemoryChange: (Int) -> Unit,
-    onRenderHeightChange: (Int) -> Unit,
-    onOptionChange: (String, String) -> Unit,
-    parallel: Int,
-    onParallelChange: (Int) -> Unit,
-    eventInput: Boolean,
-    onEventInputChange: (Boolean) -> Unit,
-    performanceCapture: Boolean,
-    onPerformanceCaptureChange: (Boolean) -> Unit,
-    surfaceViewExperiment: Boolean,
-    onSurfaceViewExperimentChange: (Boolean) -> Unit,
-    coreExperiment: Boolean,
-    onCoreExperimentChange: (Boolean) -> Unit,
-    onOpenTouchControls: () -> Unit,
-    onOpenLogs: () -> Unit,
-    onOpenAbout: () -> Unit,
-    socReport: String,
-    socRunning: Boolean,
-    onRunSoc: () -> Unit,
-    onRepairJre: () -> Unit,
-    onClearCache: () -> Unit,
-    maintenanceMessage: String,
-) {
+private fun SettingRange(label:String,current:Int,lo:Int,hi:Int,step:Int=1,suffix:String="",commit:(Int)->Unit) {
+    var n by rememberSaveable(current){mutableIntStateOf(current.coerceIn(lo,hi))}
+    Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=10.dp)) {
+        Row(verticalAlignment=Alignment.CenterVertically){
+            Text(label,Modifier.weight(1f))
+            Text("$n$suffix",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold)
+        }
+        Slider(n.toFloat(),{n=(lo+((it-lo)/step).roundToInt()*step).coerceIn(lo,hi)},
+            valueRange=lo.toFloat()..hi.toFloat(),onValueChangeFinished={commit(n)})
+    }
+}
+
+@Composable
+internal fun SettingsContent(l:LauncherState,section:Int,downloads:()->Unit) {
+    val state=l.install
+    val opts=state.options
     when(section){
-        2 -> {
-    OreCard(accent = OreColors.Green) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            OreSectionTitle("画面配置")
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PresetStat("渲染目标", if (renderHeight == 0) "原生" else "${renderHeight}p", Modifier.weight(1f))
-                    PresetStat("渲染距离", state.options["renderDistance"] ?: "12", Modifier.weight(1f))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PresetStat("图形", graphicsPresetLabel(GameOptions.presetName(state.options["graphicsPreset"])), Modifier.weight(1f))
-                    PresetStat("最高 FPS", state.options["maxFps"] ?: "120", Modifier.weight(1f))
+        2-> key(state.instanceName) {
+            Surface(shape=RoundedCornerShape(24.dp),color=MaterialTheme.colorScheme.surfaceContainer){
+                Column {
+                    SettingRange("内存分配",l.memoryMb,1024,8192,256," MB",l::setMemory)
+                    SettingRange("渲染距离",opts["renderDistance"]?.toIntOrNull()?:12,2,32,suffix=" 区块"){l.setOption("renderDistance",it.toString())}
+                    SettingRange("模拟距离",opts["simulationDistance"]?.toIntOrNull()?:12,5,32,suffix=" 区块"){l.setOption("simulationDistance",it.toString())}
+                    SettingRange("帧率上限",opts["maxFps"]?.toIntOrNull()?:120,10,260,10," FPS"){l.setOption("maxFps",it.toString())}
+                    SettingRange("GUI 缩放（0 为自动）",opts["guiScale"]?.toIntOrNull()?:0,0,4){l.setOption("guiScale",it.toString())}
                 }
             }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (height in listOf(0, 720, 900, 1080)) {
-                    OreButton(
-                        if (height == 0) "原生" else "${height}p",
-                        Modifier.width(96.dp), primary = height == renderHeight,
-                    ) { onRenderHeightChange(height) }
-                }
+            val heights=listOf(0,720,900,1080)
+            Text("渲染分辨率")
+            SegmentedButtons(listOf("原生","720p","900p","1080p"),heights.indexOf(l.renderHeight)){l.changeRenderHeight(heights[it])}
+            val presets=listOf("fast","fancy","fabulous")
+            Text("图形预设")
+            SegmentedButtons(presets.map(::graphicsPresetLabel),presets.indexOf(GameOptions.presetName(opts["graphicsPreset"]))){l.setOption("graphicsPreset",presets[it])}
+            SettingSwitch("垂直同步",opts["enableVsync"]?.toBooleanStrictOrNull()?:true){l.setOption("enableVsync",it.toString())}
+        }
+        5->{
+            GroupedList {
+                ActionRow("修复 JRE","Java "+jreDisplay(state.jreVersion)+" · "+Build.SUPPORTED_ABIS.firstOrNull().orEmpty(),Glyph.Wrench){l.repairJre()}
+                ActionRow("下载与安装","查看下载任务",Glyph.Download,downloads)
             }
-            OreLabel("分辨率在下次启动时生效。")
+            Text("并行下载")
+            val limits=listOf(16,32,64,96,128)
+            SegmentedButtons(limits.map{it.toString()},limits.indexOf(l.modParallel)){l.changeModParallel(limits[it])}
+            ActionRow("清理临时下载",icon=Glyph.Trash2){l.clearDownloadCache()}
+            if(l.maintenanceMessage.isNotBlank())Text(l.maintenanceMessage)
         }
-    }
-    Spacer(Modifier.height(14.dp))
-    OreCard {
-        OreSectionTitle("游戏设置")
-        OreLabel("当前实例 · " + state.instanceName)
-        Spacer(Modifier.height(10.dp))
-        OreLabel("内存（下次启动生效）")
-        Spacer(Modifier.height(6.dp))
-        SettingsChoiceRow(
-            values = listOf(2048, 3072, 4096, 6144, 8192),
-            selected = memoryMb,
-            label = { "${it / 1024}G" },
-            onPick = onMemoryChange,
-        )
-        Spacer(Modifier.height(12.dp))
-        val renderDistance = state.options["renderDistance"]?.toIntOrNull() ?: 12
-        OreLabel("渲染距离（区块）")
-        Spacer(Modifier.height(6.dp))
-        SettingsChoiceRow(
-            values = listOf(4, 6, 8, 10, 12, 16, 24, 32),
-            selected = renderDistance,
-            label = { it.toString() },
-            onPick = { onOptionChange("renderDistance", it.toString()) },
-        )
-        Spacer(Modifier.height(12.dp))
-        val simulationDistance = state.options["simulationDistance"]?.toIntOrNull()?.coerceAtLeast(5) ?: 12
-        OreLabel("模拟距离（区块）")
-        Spacer(Modifier.height(6.dp))
-        SettingsChoiceRow(
-            values = listOf(5, 6, 8, 10, 12, 16),
-            selected = simulationDistance,
-            label = { it.toString() },
-            onPick = { onOptionChange("simulationDistance", it.toString()) },
-        )
-        Spacer(Modifier.height(12.dp))
-        val maxFps = state.options["maxFps"]?.toIntOrNull() ?: 120
-        OreLabel("最大 FPS")
-        Spacer(Modifier.height(6.dp))
-        SettingsChoiceRow(
-            values = listOf(30, 60, 90, 120, 144, 240, 260),
-            selected = maxFps,
-            label = { if (it >= 260) "不限" else it.toString() },
-            onPick = { onOptionChange("maxFps", it.toString()) },
-        )
-        Spacer(Modifier.height(8.dp))
-        OreLabel("渲染距离、模拟距离和 FPS 在此实例下次启动时生效。")
-    }
-    Spacer(Modifier.height(14.dp))
-    OreCard {
-        OreSectionTitle("图形")
-        Spacer(Modifier.height(10.dp))
-        OreStatRow("后端", "优先 Vulkan（系统驱动）")
-        val guiScale = state.options["guiScale"]?.toIntOrNull() ?: 0
-        OreLabel("GUI 缩放（0 = 自动）")
-        Spacer(Modifier.height(6.dp))
-        SettingsChoiceRow(
-            values = listOf(0, 1, 2, 3, 4),
-            selected = guiScale,
-            label = { if (it == 0) "自动" else it.toString() },
-            onPick = { onOptionChange("guiScale", it.toString()) },
-        )
-        Spacer(Modifier.height(10.dp))
-        OreLabel("VSync")
-        Spacer(Modifier.height(6.dp))
-        val vsync = state.options["enableVsync"]?.toBooleanStrictOrNull() ?: true
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OreButton("开", Modifier.width(72.dp), primary = vsync) { onOptionChange("enableVsync", "true") }
-            OreButton("关", Modifier.width(72.dp), primary = !vsync) { onOptionChange("enableVsync", "false") }
-        }
-        Spacer(Modifier.height(10.dp))
-        OreLabel("图形预设 · " + graphicsPresetLabel(GameOptions.presetName(state.options["graphicsPreset"])))
-        Spacer(Modifier.height(6.dp))
-        val preset = GameOptions.presetName(state.options["graphicsPreset"])
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("fast" to "流畅", "fancy" to "精细", "fabulous" to "极佳").forEach { (value, label) ->
-                OreButton(label, Modifier.width(72.dp), primary = preset == value) {
-                    onOptionChange("graphicsPreset", value)
-                }
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        OreLabel("设置在此实例下次启动时生效。图形预设同时调整渲染距离和模拟距离。")
-    }
-    Spacer(Modifier.height(14.dp))
-
-        }
-        5 -> {
-    OreCard {
-        OreSectionTitle("Java 运行时")
-        Spacer(Modifier.height(10.dp))
-        OreStatRow("版本", jreDisplay(state.jreVersion))
-        OreStatRow("安装目录", state.jreHome.absolutePath, mono = true)
-        OreStatRow("堆内存", "-Xmx${memoryMb}m / -Xrs / -Xshare:off")
-        OreStatRow("设备", "${Build.MODEL} / Android ${Build.VERSION.RELEASE}")
-        OreStatRow("ABI", Build.SUPPORTED_ABIS.joinToString())
-        Spacer(Modifier.height(10.dp))
-        OreButton("校验并修复 JRE", Modifier.fillMaxWidth()) { onRepairJre() }
-    }
-    Spacer(Modifier.height(14.dp))
-    OreCard {
-        OreSectionTitle("下载")
-        Spacer(Modifier.height(10.dp))
-        OreLabel("游戏及模组下载连接上限（默认 64，最多 128）")
-        Spacer(Modifier.height(6.dp))
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(16, 32, 64, 96, 128).forEach { value ->
-                OreButton(
-                    value.toString(),
-                    Modifier.width(72.dp),
-                    primary = value == parallel,
-                ) { onParallelChange(value) }
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        OreButton("清理临时下载", Modifier.width(136.dp)) { onClearCache() }
-        if (maintenanceMessage.isNotBlank()) {
-            Spacer(Modifier.height(8.dp))
-            OreLabel(maintenanceMessage)
-        }
-    }
-    Spacer(Modifier.height(14.dp))
-
-        }
-        6 -> {
-    OreCard {
-        OreSectionTitle("SoC 兼容性诊断") {
-            OreButton(if (socRunning) "检测中…" else "运行诊断", enabled = !socRunning) { onRunSoc() }
-        }
-        Spacer(Modifier.height(8.dp))
-        if (socReport.isBlank()) {
-            OreLabel("检查 ABI、CPU 大小核、Vulkan、JRE、内存页、内存与热状态；不跑分。")
-        } else {
-            Text(
-                socReport,
-                color = OreColors.TextMuted,
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
-                lineHeight = 15.sp,
-            )
-        }
-    }
-    Spacer(Modifier.height(14.dp))
-
-        }
-    }
-}
-
-@Composable
-private fun PresetStat(label: String, value: String, modifier: Modifier) {
-    Column(
-        modifier.background(OreColors.SurfaceRaised, RoundedCornerShape(8.dp)).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        OreLabel(label)
-        OreValue(value)
-    }
-}
-
-@Composable
-private fun SettingsChoiceRow(
-    values: List<Int>,
-    selected: Int,
-    label: (Int) -> String,
-    onPick: (Int) -> Unit,
-) {
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        values.forEach { value ->
-            OreButton(
-                label(value),
-                Modifier.width(72.dp),
-                primary = value == selected,
-            ) { onPick(value) }
+        6->{
+            ActionRow(if(l.socRunning)"检测中…" else "设备诊断",Build.MODEL+" · Android "+Build.VERSION.RELEASE+" · "+Build.SUPPORTED_ABIS.joinToString(),Glyph.Cpu){if(!l.socRunning)l.runSocDiagnostics()}
+            if(l.socReport.isNotBlank())ZclSurface { Text(l.socReport) }
+            ZclSurface { Text("Java "+jreDisplay(state.jreVersion));Text(state.jreHome.absolutePath,style=MaterialTheme.typography.bodySmall) }
         }
     }
 }
