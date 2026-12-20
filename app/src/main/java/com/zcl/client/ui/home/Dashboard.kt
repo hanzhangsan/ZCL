@@ -29,14 +29,15 @@ internal fun Dashboard(l:LauncherState,wide:Boolean,play:(String?)->Unit,account
     val g=l.activeInstance
     val user=l.activeAccount
     val busy=l.downloadRunning||l.modImportRunning
-    val accountRow:@Composable ()->Unit={ActionRow(user?.name?:"添加账户",if(user?.online==true)"Microsoft 正版账户" else "离线账户",Icons.Default.AccountCircle,account)}
+    val accountRow:@Composable ()->Unit={CurrentUserRow(l,account)}
     val hero:@Composable ()->Unit={
-        ElevatedCard(Modifier.fillMaxWidth(),shape=RoundedCornerShape(32.dp)){
-            Forest(Modifier.fillMaxWidth().height(if(wide) 286.dp else 184.dp))
-            Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+        val h=androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
+        Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(38.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceContainer)){
+            if(h>500) Forest(Modifier.fillMaxWidth().height(when {wide&&h<=720->80.dp;wide->(h*.41f).coerceIn(225f,490f).dp;h<=720->(h*.20f).dp;else->(h*.28f).coerceIn(145f,320f).dp}))
+            Column(Modifier.padding(if(wide)24.dp else 18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
                 Row(verticalAlignment=Alignment.CenterVertically){
                     Text(g?.name?:"创建你的第一个实例",Modifier.weight(1f),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
-                    if(g!=null) IconButton(switch){ Icon(Icons.Default.ExpandMore,"切换实例") }
+                    if(g!=null) IconButton(switch){ Icon(Glyph.ChevronDown,"切换实例") }
                 }
                 val unsupported=g!=null&&g.versionId !in ClientLoader.versions
                 if(g!=null) Text(g.versionId+" · "+g.loaderTitle+if(g.versionId=="26.2")" · 实验性" else "")
@@ -49,7 +50,7 @@ internal fun Dashboard(l:LauncherState,wide:Boolean,play:(String?)->Unit,account
                     !ready->"继续安装"
                     else->"启动游戏"
                 }
-                if(g!=null && ready && !unsupported) Text("准备就绪",color=MaterialTheme.colorScheme.primary)
+                if(g!=null && ready && !unsupported) Text("准备就绪",Modifier.background(MaterialTheme.colorScheme.secondaryContainer,RoundedCornerShape(20.dp)).padding(horizontal=12.dp,vertical=6.dp),color=MaterialTheme.colorScheme.primary)
                 if(unsupported) Text("此版本不受支持，原有文件已保留。")
                 if(l.maintenanceMessage.isNotBlank()) Text(l.maintenanceMessage)
                 Button({
@@ -61,25 +62,28 @@ internal fun Dashboard(l:LauncherState,wide:Boolean,play:(String?)->Unit,account
                         else->play(g.id)
                     }
                 },Modifier.fillMaxWidth().animateContentSize().heightIn(min=68.dp),enabled=!l.launchPending&&(busy||!l.instanceBusy)){
-                    Icon(if(ready) Icons.Default.PlayArrow else Icons.Default.Add,null)
+                    Icon(if(ready) Glyph.Play else Glyph.Plus,null)
                     Text(action,fontSize=19.sp)
                 }
             }
         }
     }
     val quick:@Composable ()->Unit={
+        GroupedList {
         if(user?.online==true && user.expiresAt in 1..System.currentTimeMillis()){
-            ActionRow("重新授权","登录已过期，启动时会尝试自动刷新",Icons.Default.AccountCircle,account)
+            ActionRow("重新授权","登录已过期，启动时会尝试自动刷新",Glyph.User,account)
         }
         if(g!=null){
-            ActionRow("模组管理","已安装 "+l.install.mods.size+" 个",Icons.Default.Extension){l.navigate(Page.Mods)}
-            ActionRow("实例设置",g.name,Icons.Default.Settings){l.openInstanceDetail(g.id)}
-            TextButton(switch,Modifier.fillMaxWidth()){Text("切换或添加实例")}
-        }else ActionRow("探索模组","Modrinth",Icons.Default.Explore){l.navigate(Page.Explore)}
-        if(wide) ActionRow("下载中心",icon=Icons.Default.Download,onClick=downloads)
+            ActionRow("模组管理","已安装 "+l.install.mods.size+" 个",Glyph.Blocks){l.navigate(Page.Mods)}
+            ActionRow("实例设置","名称与运行配置",Glyph.Settings){l.openInstanceDetail(g.id)}
+
+        }else ActionRow("探索模组","Modrinth",Glyph.Compass){l.navigate(Page.Explore)}
+        if(wide) ActionRow("下载中心","查看任务",Glyph.Download,downloads)
+        }
+        if(g!=null)TextButton(switch,Modifier.fillMaxWidth()){Text("切换或添加实例")}
     }
-    if(wide) Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(18.dp)){
-        ScrollPane(Modifier.weight(1.65f)){hero()}
+    if(wide) Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(24.dp)){
+        ScrollPane(Modifier.weight(if(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp>=840)1.75f else 1.4f)){hero()}
         ScrollPane(Modifier.weight(1f)){accountRow();quick()}
     }else ScrollPane(Modifier.fillMaxWidth()){accountRow();hero();quick()}
 }
