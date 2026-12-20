@@ -6,7 +6,16 @@ const names=['森林绿','薄荷青','橄榄绿','暖橙','琥珀黄','玫瑰红
 const tabs=['首页','游戏库','探索','设置'],categories=['外观与布局','账户管理','游戏设置','操作与控制','性能设置','存储与维护','日志与诊断','关于'];
 const loaders=['原版','Fabric','Forge','NeoForge'],tiles=['Trees','Mountain','Flower','Box','Leaf','Sun'];
 let s=null,page=0,sub=-1,modal='',draft={},query='',filter={version:'',loader:''},chosen=null,jobTab=0,trial='';
-let restored=false,authPending=false,authBaseline=null,lastOperationError='',lastMessage='';
+let searchTimer=0,restored=false,authPending=false,authBaseline=null,lastOperationError='',lastMessage='',versionLimit=30,libraryQuery='',libraryFilter='';
+const selectionWaiters=new Set();
+function notifySelection(){for(const w of selectionWaiters)if(game()?.id===w.id){selectionWaiters.delete(w);clearTimeout(w.timer);w.resolve(true)}}
+async function ensureSelected(i){
+ const id=s.games[i]?.id;if(id==null)return false;
+ if(game()?.id===id)return true;
+ if(!await request('game.select',{id}))return false;
+ if(game()?.id===id)return true;
+ return new Promise(resolve=>{const w={id,resolve,timer:setTimeout(()=>{selectionWaiters.delete(w);toast('实例切换失败');resolve(false)},8000)};selectionWaiters.add(w)});
+}
 function plainText(value,max=120){
  if(typeof value!=='string'||/[:\/]|@/.test(value))return '';
  return value.slice(0,max);
@@ -31,9 +40,11 @@ function restore(value){
 }
 function renderWithFocus(){
  const el=document.activeElement;
+ const opened=[...app.querySelectorAll('details[data-menu][open]')].map(n=>n.dataset.menu);
  const key=el&&app.contains(el)?{id:el.id,name:el.name,form:el.form?.dataset.form,
   start:el.selectionStart,end:el.selectionEnd,value:el.value}:null;
  render();
+ for(const n of app.querySelectorAll('details[data-menu]'))if(opened.includes(n.dataset.menu))n.open=true;
  if(key){
   const target=[...app.querySelectorAll('input,select,textarea')].find(n=>
    key.id?n.id===key.id:!!key.name&&n.name===key.name&&n.form?.dataset.form===key.form);
@@ -52,7 +63,7 @@ function request(action,args={}){
 function receive(event){
  let msg;try{msg=typeof event.data==='string'?JSON.parse(event.data):event.data}catch{return}
  if(msg?.type==='state'&&msg.data){
-  const first=!s,previous=s;s=msg.data;normalize();
+  const first=!s,previous=s;s=msg.data;normalize();notifySelection();
   if(s.operationError&&s.operationError!==lastOperationError){lastOperationError=String(s.operationError);toast(lastOperationError)}
   if(!s.operationError)lastOperationError='';
   if(s.message&&s.message!==lastMessage){lastMessage=String(s.message);toast(lastMessage)}
@@ -90,6 +101,33 @@ const row=(t,d,cmd,args={},icon='',end='ChevronRight',cls='')=>btn('<span class=
 const tile=n=>'<span class="tile">'+I(n||'Box')+'</span>';
 const tag=t=>'<span class="tag">'+esc(t)+'</span>';
 const empty=(t,i='Box')=>'<div class="emptyState">'+I(i)+'<p>'+esc(t)+'</p></div>';
+function menuField(label,key,options,value,type='form'){
+ const selected=options.find(o=>String(o[0])===String(value))||options[0]||['',''];
+ return '<div class="menuField">'+(label?'<small>'+esc(label)+'</small>':'')+'<details class="choiceField" data-menu="'+esc(type+':'+key)+'">'+
+ '<summary><span>'+esc(selected[1])+'</span>'+I('ChevronDown')+'</summary><div class="choiceMenu">'+
+ options.map(([v,t])=>btn(esc(t),'menuPick',{key,value:v,label:t,type},String(v)===String(selected[0])?'Check':'','row')).join('')+
+ '</div><input type="hidden" name="'+esc(key)+'" value="'+esc(selected[0])+'"></details></div>';
+}
+async function pickMenu(button,a){
+ const details=button.closest('details'),field=details?.querySelector('input[type=hidden]');
+ if(!details||!field)return;
+ field.value=String(a.value);details.querySelector('summary span').textContent=a.label;
+ details.querySelectorAll('.choiceMenu button').forEach(b=>{b.querySelector('svg')?.remove()});
+ details.open=false;
+ if(a.type==='setting'||a.type==='numberSetting'){
+  await request('settings.save',{key:a.key,value:a.type==='numberSetting'?Number(a.value):a.value});renderWithFocus();
+ }else if(a.type==='libraryFilter'){
+  libraryFilter=String(a.value);if($('libraryRows'))$('libraryRows').innerHTML=gameList('detailGame',true);
+ }else if(a.type==='series'){
+  if($('versionSearch'))$('versionSearch').value='';
+  const vs=versionNames(),index=vs.findIndex(v=>seriesOf(v)===a.value);
+  versionLimit=Math.max(30,index+30);drawVersions();
+  const target=[...$('versionList').querySelectorAll('[data-series]')].find(n=>n.dataset.series===a.value);
+  if(target){const list=$('versionList');list.scrollTop+=target.getBoundingClientRect().top-list.getBoundingClientRect().top}
+ }else if(a.type==='filter'&&['version','loader'].includes(a.key)){
+  filter={...filter,[a.key]:String(a.value)};await searchMods();
+ }
+}
 function theme(hex=s?.color==='wallpaper'?(s.resolvedColor||colors[0]):s?.color||colors[0]){
  if(!/^#[0-9a-f]{6}$/i.test(hex))hex=colors[0];
  const dark=Number(s?.mode)===2||(!Number(s?.mode)&&matchMedia('(prefers-color-scheme: dark)').matches);
@@ -116,17 +154,17 @@ function render(){
  scrollTo(0,y);
 }
 function shell(){
- return '<div class="shell"><nav class="rail">'+tabs.map((t,i)=>btn('<span>'+I(['Home','Library','Compass','Settings'][i])+'</span>'+t,'go',{i},' ',page===i?'sel':'')).join('')+'</nav><header>'+brand+'<div class="line">'+iconBtn('Download','downloads',{},'下载中心')+'</div></header><main>'+[home,library,explore,settings][page]()+'</main></div>';
+ return '<div class="shell"><nav class="rail">'+tabs.map((t,i)=>btn('<span>'+I(['Home','Library','Compass','Settings'][i])+'</span>'+t,'go',{i},' ',page===i?'sel':'')).join('')+'</nav><header>'+brand+'<div class="line">'+iconBtn('Download','downloads',{},'下载中心')+iconBtn('SlidersHorizontal','quickAppearance',{},'外观设置')+'</div></header><main>'+[home,library,explore,settings][page]()+'</main></div>';
 }
-function go(i){closePop();page=i;sub=-1;query='';filter={version:'',loader:''};chosen=null;render();scrollTo(0,0)}
+function go(i){clearTimeout(searchTimer);closePop();page=i;sub=-1;query='';filter={version:'',loader:''};libraryQuery='';libraryFilter='';chosen=null;render();scrollTo(0,0)}
 async function step(n){closePop();const ok=await request('step',{step:n});if(ok){if(s)s.step=n;page=0;render();scrollTo(0,0)}}
 function intro(){
  const n=Math.max(0,Math.min(4,Number(s.step)||0));
  const titles=['欢迎使用 ZCL','选择你的外观','添加游戏账户','创建游戏实例','一切准备就绪'];
  const desc=['在 Android 上开启你的 Minecraft Java 版之旅。','选一种喜欢的颜色，随时可以在设置中更改。','登录 Microsoft 正版账户，或创建一个离线玩家。','实例会单独保存游戏版本、模组和配置。','你的启动器已经配置好了。'];
- return '<div class="intro"><header>'+brand+'</header><main class="welcome '+(n?'later':'')+'">'+scene+'<section><div class="dots">'+[0,1,2,3,4].map(i=>'<i class="'+(n===i?'now':'')+'"></i>').join('')+'</div><h1>'+titles[n]+'</h1><p>'+desc[n]+'</p>'+
- (n===1?appearance(false):n===2?(user()?account():'')+addUsers():n===3?group(row('安装推荐版本','Minecraft · Fabric','recommend',{},'Sparkles')+row('新建实例','手动选择版本或从网络导入','create',{},'Box')):n===4?group(row(user()?.name||'添加账户','当前账户','step',{n:2},'User')+row(colorName(),'主题颜色','step',{n:1},'Palette')+row(game()?.name||'暂未创建','游戏实例','step',{n:3},'Box')):'')+
- '<div class="foot">'+(n?iconBtn('ArrowLeft','step',{n:n-1},'上一步'):'')+(n===2&&!user()?'<small>请先添加一个账户以继续</small>':btn(['开始使用','继续','继续',game()?'继续':'暂时跳过','进入启动器'][n],'step',{n:n+1},'ArrowRight','primary large'))+'</div></section></main></div>';
+ return '<div class="intro"><header>'+brand+iconBtn('SlidersHorizontal','quickAppearance',{},'外观设置')+'</header><main class="welcome '+(n?'later':'')+'">'+scene+'<section><div class="dots">'+[0,1,2,3,4].map(i=>'<i class="'+(n===i?'now':'')+'"></i>').join('')+'</div><h1>'+titles[n]+'</h1><p>'+desc[n]+'</p>'+
+ (n===1?appearance(false):n===2?(user()?account():'')+addUsers():n===3?group(row('安装推荐版本','Minecraft 26.3 · Fabric','recommend',{},'Sparkles')+row('新建实例','手动选择版本或从网络导入','create',{},'Box')):n===4?group(row(user()?.name||'添加账户','当前账户','step',{n:2},'User')+row(colorName(),'主题颜色','step',{n:1},'Palette')+row(game()?.name||'暂未创建','游戏实例','step',{n:3},'Box')):'')+
+ '<div class="foot">'+(n?iconBtn('ArrowLeft','step',{n:n-1},'上一步'):'')+(n===2&&!user()?'<small>请先添加一个账户以继续</small>':btn(['开始使用','继续','继续',game()?'继续':'暂时跳过','进入启动器'][n],'step',{n:n+1},'ArrowRight',n===3?'plain':'primary large'))+'</div></section></main></div>';
 }
 function pop(title,html,kind=''){
  modal=kind;dlg.className=kind;dlg.innerHTML='<section>'+head(title,iconBtn('X','close',{},'关闭'))+html+'</section>';
@@ -146,7 +184,10 @@ function appearance(full){
  seg(['跟随系统','浅色','深色'],s.mode,'appearance','mode')+
  (full?'<h3>窗口布局</h3>'+seg(['自动适配','手机','平板'],s.layout,'appearance','layout')+btn('恢复默认主题','resetTheme',{},'RotateCcw','plain'):'');
 }
-function account(){return group(row(user()?.name||'添加账户',user()?.ms?'Microsoft 正版账户':'离线账户','accounts',{},'UserRound','ChevronDown'))}
+function account(){
+ const u=user(),name=u?.name||'添加账户';
+ return '<div class="account group"><button type="button" class="row" data-c="'+attr(['accounts',{}])+'"><span class="avatar">'+esc(name[0]?.toUpperCase()||'?')+'</span><span class="grow">'+esc(name)+'<small>'+esc(u?.ms?'Microsoft 正版账户':'离线账户')+'</small></span>'+I('ChevronDown')+'</button></div>';
+}
 function addUsers(){return group(row('添加 Microsoft 账户','使用设备码授权','microsoft',{},'ShieldCheck')+row('添加离线账户','仅需一个玩家名称','offline',{},'UserPlus'))}
 function accounts(manage=false){
  pop(manage?'账户管理':'切换账户',group(arr(s.users).map((u,i)=>row(u.name,u.expired?'授权已过期':u.ms?'Microsoft 正版账户':'离线账户','selectUser',{i},'UserRound',i===s.u?'Check':'',i===s.u?'active':'')+(manage?btn('移除','removeUser',{i},'Trash2','plain'):'' )).join('')||empty('暂无账户','User'))+addUsers());
@@ -161,46 +202,78 @@ function confirmBox(title,description,cmd,args){pop(title,'<p>'+esc(description)
 function info(g){return esc(g.version)+' · '+esc(g.loader)}
 function home(){
  const g=game(),j=arr(s.jobs).find(j=>j.instanceId===g?.id&&j.id==='game'&&Number(j.p)<100);
- return '<div class="home"><div class="card hero">'+scene+'<section>'+(g?'<div class="spread"><div class="grow"><h2>'+esc(g.name)+'</h2><p>'+info(g)+'</p></div>'+iconBtn('ChevronDown','switchGame',{},'切换实例')+'</div>'+tag(j?j.error?'安装失败':'安装中 · '+j.p+'%':'准备就绪')+btn(j?j.error?'继续安装':'查看进度':g.ready===false?'安装游戏':'启动游戏',j?'downloads':'launch',j?{tab:j.error?2:0}:{},j||g.ready===false?'Download':'Play','primary large'):
- '<h2>创建你的第一个实例</h2><p>选择游戏版本，开始新的旅程。</p>'+btn('创建第一个实例','create',{},'Plus','primary large'))+'</section></div><aside class="stack">'+(user()?account():addUsers())+group(g?row('模组管理',arr(g.mods).length+' 个已安装','manageMods',{},'Blocks')+row('实例设置','名称与运行配置','config',{},'Settings'):row('探索模组','浏览 Modrinth','go',{i:2},'Compass'))+btn('切换或添加实例','switchGame',{},'Library','plain')+'</aside></div>';
+ return '<div class="home"><div class="card hero">'+scene+'<section>'+(g?'<div class="spread"><div class="grow"><h2>'+esc(g.name)+'</h2><p>'+info(g)+'</p></div>'+iconBtn('ChevronDown','switchGame',{},'切换实例')+'</div>'+'<div><span class="tag">'+I(j?'Download':'CircleCheck')+esc(j?j.error?'安装失败':'安装中 · '+j.p+'%':'准备就绪')+'</span></div>'+btn(j?j.error?'继续安装':'查看进度':g.ready===false?'安装游戏':'启动游戏',j?'downloads':'launch',j?{tab:j.error?2:0}:{},j||g.ready===false?'Download':'Play','primary large'):
+ '<h2>创建你的第一个实例</h2><p>选择游戏版本，开始新的旅程。</p>'+btn('创建第一个实例','create',{},'Plus','primary large'))+'</section></div><aside class="stack">'+(user()?account():addUsers())+'<div class="group quick">'+(g?row('模组管理',arr(g.mods).length+' 个已安装','manageMods',{},'Blocks')+row('实例设置','名称与运行配置','config',{},'Settings'):row('探索模组','浏览 Modrinth','go',{i:2},'Compass'))+'</div>'+btn('切换或添加实例','switchGame',{},'Library','plain')+'</aside></div>';
 }
-function gameList(cmd='selectGame'){
- return group(arr(s.games).map((g,i)=>row(g.name,g.version+' · '+g.loader,cmd,{i},g.icon||'Box',i===s.g?'Check':'ChevronRight',i===s.g?'active':'')).join('')||empty('尚未创建实例'));
+function gameList(cmd='selectGame',filtered=false){
+ const rows=arr(s.games).map((g,i)=>{
+  if(filtered&&(!String(g.name||'').toLowerCase().includes(libraryQuery.toLowerCase())||(libraryFilter&&g.loader!==libraryFilter)))return '';
+  return btn(tile(g.icon)+'<span class="grow">'+esc(g.name)+'<small>'+esc(g.version)+' · '+esc(g.loader)+'</small></span>'+I(i===s.g?'Check':'ChevronRight'),cmd,{i},'', 'row '+(i===s.g?'active':''));
+ }).join('');
+ return group(rows||empty(filtered?'没有匹配的实例':'尚未创建实例'));
+}
+function libraryList(){
+ return '<div class="stack"><input type="search" id="librarySearch" placeholder="搜索实例" value="'+esc(libraryQuery)+'">'+
+ menuField('','libraryLoader',[['','全部加载器'],...loaders.map(v=>[v,v])],libraryFilter,'libraryFilter')+
+ '<div id="libraryRows">'+gameList('detailGame',true)+'</div></div>';
 }
 function switchGame(){pop('切换实例',gameList()+btn('创建实例','create',{},'Plus','primary'),'switch')}
 function library(){
  const g=sub>=0?s.games[sub]:game(),wide=layout().wide;
- return '<section><div class="spread"><h1>游戏库</h1>'+btn('创建实例','create',{},'Plus','primary')+'</div><div class="split">'+(wide||sub<0?'<section>'+gameList('detailGame')+'</section>':'')+
+ return '<section><div class="spread"><h1>游戏库</h1>'+btn('新建实例','create',{},'Plus','primary')+'</div><div class="split">'+(wide||sub<0?'<section>'+libraryList()+'</section>':'')+
  (wide||sub>=0?g?'<section class="card">'+(!wide?iconBtn('ArrowLeft','back',{},'返回'):'')+tile(g.icon)+'<h2>'+esc(g.name)+'</h2><p>'+info(g)+'</p>'+tag('实例')+
- group(row(g.ready===false?'安装游戏':'启动游戏',g.ready===false?'下载游戏资源':'运行当前实例',g.ready===false?'installGame':'launchGame',{id:g.id},g.ready===false?'Download':'Play')+row('模组管理',arr(g.mods).length+' 个已安装','manageMods',{i:sub>=0?sub:s.g},'Blocks')+row('实例设置','名称与运行配置','config',{i:sub>=0?sub:s.g},'Settings')+
+ group((sub>=0&&sub!==s.g?row('选用并返回首页','切换当前实例','selectGame',{i:sub},'Check'):'')+row(g.ready===false?'安装游戏':'启动游戏',g.ready===false?'下载游戏资源':'运行当前实例',g.ready===false?'installGame':'launchGame',{id:g.id},g.ready===false?'Download':'Play')+row('模组管理',arr(g.mods).length+' 个已安装','manageMods',{i:sub>=0?sub:s.g},'Blocks')+row('实例设置','名称与运行配置','config',{i:sub>=0?sub:s.g},'Settings')+
  row('复制实例','','duplicate',{i:sub>=0?sub:s.g},'Copy')+row('删除实例','','removeGame',{i:sub>=0?sub:s.g},'Trash2','ChevronRight','danger'))+'</section>':empty('尚未创建实例'):'')+'</div></section>';
 }
 function create(){
  draft={name:'',version:'',loader:'原版',icon:'Trees'};versions();
 }
-function versions(){
- request('versions.list');
- const vs=arr(s.versions);
- pop('选择游戏版本','<p>仅支持 Minecraft 26.2 及以上版本。</p><label>搜索版本<input id="versionSearch" placeholder="搜索版本"></label><div id="versionList" class="scrollList">'+versionRows(vs)+'</div>'+btn('从网络导入','networkImport',{},'Download','plain'),'versions');
+function versionNames(){
+ return arr(s.versions).map(v=>typeof v==='string'?v:v?.name||v?.id).filter(v=>typeof v==='string'&&v.length<80);
 }
-function versionRows(vs){return group(vs.map(v=>typeof v==='string'?v:v.name||v.id).filter(Boolean).map(v=>row(v,'','chooseVersion',{version:v},'Box')).join('')||empty('暂无版本'))}
+function seriesOf(v){return /^(\d+\.\d+)/.exec(v)?.[1]||'其他'}
+function versionSeries(){
+ const series=[...new Set(versionNames().map(seriesOf))];
+ return series.length?menuField('快速跳转','series',series.map(v=>[v,v]),series[0],'series'):'';
+}
+function versions(){
+ versionLimit=30;request('versions.list');
+ pop('选择游戏版本','<p>仅支持 Minecraft 26.2 及以上版本。</p><label>搜索版本<input id="versionSearch" placeholder="搜索版本"></label>'+
+ '<div id="seriesJump">'+versionSeries()+'</div><div id="versionList" class="scrollList"></div>'+btn('从网络导入','networkImport',{},'Download','plain'),'versions');
+ drawVersions();
+}
+function drawVersions(){
+ const list=$('versionList');if(!list)return;
+ const top=list.scrollTop;
+ const q=($('versionSearch')?.value||'').toLowerCase(),vs=versionNames().filter(v=>v.toLowerCase().includes(q));
+ list.innerHTML=versionRows(vs);list.scrollTop=top;
+}
+function versionRows(vs){
+ const groups=new Map();
+ for(const v of vs.slice(0,versionLimit)){const k=seriesOf(v);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(v)}
+ return [...groups].map(([k,values])=>'<div class="versionSection" data-series="'+esc(k)+'">'+esc(k)+'</div>'+group(values.map(v=>row(v,'','chooseVersion',{version:v},'Box')).join(''))).join('')+
+ (vs.length>versionLimit?btn('加载更多','versionMore',{},'ChevronDown','plain'):'')||empty('暂无版本');
+}
 function nameGame(){
- pop('创建游戏实例','<form data-form="create" class="stack"><p>Minecraft '+esc(draft.version)+'</p><label>加载器<select name="loader">'+loaders.map(l=>'<option '+(l===draft.loader?'selected':'')+'>'+esc(l)+'</option>').join('')+'</select></label><label>实例名称<input name="name" maxlength="48" required value="'+esc(draft.name)+'" placeholder="我的生存世界"></label><label>图标<select name="icon">'+tiles.map(t=>'<option '+(t===draft.icon?'selected':'')+'>'+t+'</option>').join('')+'</select></label><button class="primary">创建实例</button></form>');
+ pop('创建游戏实例','<form data-form="create" class="stack"><p>Minecraft '+esc(draft.version)+'</p>'+
+ menuField('加载器','loader',loaders.map(v=>[v,v]),draft.loader)+
+ '<label>实例名称<input name="name" maxlength="48" required value="'+esc(draft.name)+'" placeholder="我的生存世界"></label>'+
+ menuField('图标','icon',tiles.map(v=>[v,v]),draft.icon)+'<button class="primary">创建实例</button></form>');
 }
 function config(i=s.g){
  const g=s.games[i];if(!g)return;
- pop('实例设置','<form data-form="config" data-index="'+i+'" class="stack"><label>实例名称<input name="name" required maxlength="48" value="'+esc(g.name)+'"></label><label>图标<select name="icon">'+tiles.map(t=>'<option '+(t===g.icon?'selected':'')+'>'+t+'</option>').join('')+'</select></label><label>内存 GB<input name="ram" type="number" min="1" max="8" step="0.5" value="'+esc(g.ram||s.settings.ram||4)+'"></label><button class="primary">保存</button></form>');
+ pop('实例设置','<form data-form="config" data-index="'+i+'" class="stack"><label>实例名称<input name="name" required maxlength="48" value="'+esc(g.name)+'"></label>'+
+ menuField('图标','icon',tiles.map(v=>[v,v]),g.icon)+
+ '<label>内存 GB<input name="ram" type="number" min="1" max="8" step="0.5" value="'+esc(g.ram||s.settings.ram||4)+'"></label><button class="primary">保存</button></form>');
 }
 function explore(){
  const projects=arr(s.projects);
- const versionOptions=arr(s.versions).map(v=>typeof v==='string'?v:v.name||v.id).filter(v=>typeof v==='string');
- return '<section><h1>探索</h1><p>Modrinth · 模组与兼容信息</p>'+ (s.searchMessage?'<p role="status">'+esc(s.searchMessage)+'</p>':'') +'<form data-form="search" class="stack">'+
- '<div class="line"><input name="query" type="search" placeholder="搜索模组" value="'+esc(query)+'"><button class="primary">搜索</button></div>'+
- '<div class="line"><label>游戏版本<select data-explore-filter="version"><option value="">全部版本</option>'+
- [...new Set(versionOptions)].map(v=>'<option value="'+esc(v)+'" '+(filter.version===v?'selected':'')+'>'+esc(v)+'</option>').join('')+'</select></label>'+
- '<label>加载器<select data-explore-filter="loader"><option value="">全部加载器</option>'+
- loaders.slice(1).map(v=>'<option value="'+esc(v)+'" '+(filter.loader===v?'selected':'')+'>'+esc(v)+'</option>').join('')+'</select></label></div></form>'+
- group(projects.map((m,i)=>row(m.name,m.description||'','showMod',{i},m.icon&&I(m.icon)!==''?m.icon:'Blocks')).join('')||empty('暂无搜索结果','Compass'))+'</section>';
+ const versionOptions=versionNames();
+ return '<section><h1>探索</h1><p>Modrinth · 模组与兼容信息</p>'+ (s.searchMessage?'<p role="status">'+esc(s.searchMessage)+'</p>':'') +
+ '<form data-form="search" class="stack"><input name="query" type="search" placeholder="搜索模组" aria-label="搜索模组" value="'+esc(query)+'">'+
+ '<div class="line">'+menuField('','version',[['','全部版本'],...[...new Set(versionOptions)].map(v=>[v,v])],filter.version,'filter')+
+ menuField('','loader',[['','全部加载器'],...loaders.slice(1).map(v=>[v,v])],filter.loader,'filter')+'</div></form>'+
+ '<div class="stack">'+(projects.map((m,i)=>btn(tile(m.icon||'Blocks')+'<span class="grow">'+esc(m.name)+'<small>'+esc(m.description||'')+'</small><small>'+esc([m.loader,m.version].filter(Boolean).join(' · '))+'</small></span>','showMod',{i},'','resultCard')).join('')||empty('暂无搜索结果','Compass'))+'</div></section>';
 }
 function searchMods(){
  return request('mods.search',{query,...(filter.version?{version:filter.version}:{}),...(filter.loader?{loader:filter.loader}:{})});
@@ -229,21 +302,24 @@ function downloads(tab=0){
 }
 function refreshLive(){
  const y=dlg.scrollTop,focused=dlg.contains(document.activeElement)?document.activeElement?.dataset?.c:null;
- if(modal==='downloads')downloads(jobTab);else if(modal==='auth'&&s.auth)authView();
- else if(modal==='versions'&&$('versionSearch')){const q=$('versionSearch').value.toLowerCase();$('versionList').innerHTML=versionRows(arr(s.versions).filter(v=>String(typeof v==='string'?v:v.name||v.id).toLowerCase().includes(q)))}
+ if(modal==='downloads')downloads(jobTab);else if(modal==='mods')manageMods(s.g);else if(modal==='auth'&&s.auth)authView();
+ else if(modal==='versions'&&$('versionSearch')){
+  const list=$('versionList'),top=list.scrollTop;drawVersions();list.scrollTop=top;
+  const jump=$('seriesJump'),signature=JSON.stringify([...new Set(versionNames().map(seriesOf))]);
+  if(jump.dataset.signature!==signature){jump.innerHTML=versionSeries();jump.dataset.signature=signature}
+ }
  if(dlg.open){dlg.scrollTop=y;if(focused){const target=[...dlg.querySelectorAll('[data-c]')].find(n=>n.dataset.c===focused);target?.focus({preventScroll:true})}}
 }
 function setting(i){
  const v=s.settings||{};
  const range=(label,key,min,max,fallback,step=1)=>'<label class="card">'+esc(label)+' <b>'+esc(v[key]??fallback)+'</b><input type="range" min="'+min+'" max="'+max+'" step="'+step+'" value="'+esc(v[key]??fallback)+'" data-setting="'+key+'"></label>';
  const toggle=(label,key,fallback=false)=>'<label class="spread card">'+esc(label)+'<input type="checkbox" data-setting="'+key+'" '+((v[key]??fallback)?'checked':'')+'></label>';
- const choice=(label,key,values,fallback)=>'<label class="card">'+esc(label)+'<select data-setting="'+key+'" data-string="true">'+
- values.map(([value,name])=>'<option value="'+esc(value)+'" '+((v[key]??fallback)===value?'selected':'')+'>'+esc(name)+'</option>').join('')+'</select></label>';
+ const choice=(label,key,values,fallback)=>menuField(label,key,values,v[key]??fallback,'setting');
  switch(i){
  case 0:return appearance(true);
  case 1:return group(arr(s.users).map((u,n)=>row(u.name,u.ms?'Microsoft 正版账户':'离线账户','selectUser',{i:n},'UserRound',n===s.u?'Check':'')+btn('移除','removeUser',{i:n},'Trash2','plain')).join('')||empty('暂无账户','User'))+addUsers();
  case 2:return '<label class="card">默认内存 GB <b>'+esc(v.ram??s.ram??4)+'</b><input type="range" min="1" max="8" step="0.5" value="'+esc(v.ram??s.ram??4)+'" data-setting="ram"></label>'+
- '<label class="card">渲染高度<select data-setting="res">'+[0,720,900,1080].map(n=>'<option value="'+n+'" '+(n===Number(v.res??s.res??0)?'selected':'')+'>'+(n?n+'p':'原生')+'</option>').join('')+'</select></label>'+
+ menuField('渲染高度','res',[0,720,900,1080].map(n=>[n,n?n+'p':'原生']),Number(v.res??s.res??0),'numberSetting')+
  choice('画质预设','graphicsPreset',[['fast','快速'],['fancy','精美'],['fabulous','极佳']],'fancy');
  case 3:return group(row('触控布局编辑器','拖动调整键位','controls',{},'Gamepad2'))+toggle('事件输入','eventInput')+
  choice('陀螺仪','gyro',[['off','关闭'],['always','始终开启'],['touch','触摸时'],['key','按键时']],'off')+
@@ -261,10 +337,10 @@ function setting(i){
  }
 }
 function settings(){
- const i=Math.max(0,sub),wide=layout().wide;
- return '<section><h1>'+(wide||sub<0?'设置':esc(categories[i]||'高级实验选项'))+'</h1><div class="split">'+
+ const i=Math.max(0,sub),wide=layout().wide,title=wide||sub<0?'设置':categories[i]||'高级实验选项';
+ return '<section><div class="line">'+(!wide&&sub>=0?iconBtn('ArrowLeft','back',{},'返回'):'')+'<h1>'+esc(title)+'</h1></div><div class="split">'+
  (wide||sub<0?group(categories.map((t,n)=>row(t,'','detail',{i:n},['Palette','UserRound','Gamepad2','MousePointer2','Gauge','HardDrive','FileText','Info'][n],'ChevronRight',wide&&i===n?'active':'')).join('')):'')+
- (wide||sub>=0?'<section>'+(!wide?iconBtn('ArrowLeft','back',{},'返回'):'')+(i===8?head('高级实验选项',btn('返回','detail',{i:4},'ArrowLeft','plain')):'')+setting(i)+'</section>':'')+'</div></section>';
+ (wide||sub>=0?'<section>'+(i===8?head('高级实验选项',btn('返回','detail',{i:4},'ArrowLeft','plain')):'')+setting(i)+'</section>':'')+'</div></section>';
 }
 function picker(){
  trial=/^#[0-9a-f]{6}$/i.test(s.color)?s.color:colors[0];
@@ -292,13 +368,14 @@ function paint(){
 async function perform(cmd,a={}){
  switch(cmd){
  case 'close':closePop();return;
+ case 'quickAppearance':pop('外观与布局',appearance(true),'appearance');return;
  case 'go':go(a.i);if(a.i===2)await searchMods();return;
  case 'step':return step(a.n);
  case 'back':return back();
  case 'detail':sub=a.i;render();scrollTo(0,0);return;
- case 'appearance':{const ok=await request('appearance',{[a.key]:a.value});if(ok)render();return}
- case 'color':{const ok=await request('appearance',{color:a.color});if(ok)render();return}
- case 'resetTheme':{const ok=await request('appearance',{color:colors[0],mode:0});if(ok)render();return}
+ case 'appearance':{const ok=await request('appearance',{[a.key]:a.value});if(ok){render();if(modal==='appearance')pop('外观与布局',appearance(true),'appearance')}return}
+ case 'color':{const ok=await request('appearance',{color:a.color});if(ok){render();if(modal==='appearance')pop('外观与布局',appearance(true),'appearance')}return}
+ case 'resetTheme':{const ok=await request('appearance',{color:colors[0],mode:0});if(ok){render();if(modal==='appearance')pop('外观与布局',appearance(true),'appearance')}return}
  case 'picker':picker();return;
  case 'pickRecent':fromHex(a.color);return;
  case 'applyColor':{
@@ -317,6 +394,7 @@ async function perform(cmd,a={}){
  case 'confirmRemoveUser':if(await request('account.remove',a)){closePop();render()}return;
  case 'create':create();return;
  case 'recommend':{const ok=await request('game.create',{name:'我的生存世界',version:'26.3',loader:'Fabric',icon:'Trees'});if(ok){closePop();if(s.step===3)await step(4);else render()}return}
+ case 'versionMore':versionLimit+=30;drawVersions();return;
  case 'chooseVersion':draft.version=a.version;nameGame();return;
  case 'networkImport':networkImport();return;
  case 'importConfirm':if(await request('import',a)){closePop();render()}return;
@@ -340,9 +418,10 @@ async function perform(cmd,a={}){
  case 'downloads':downloads(a.tab||0);return;
  case 'jobTab':downloads(a.value);return;
  case 'retry':await request('downloads.retry',{id:a.id});return;
- case 'manageMods':manageMods(a.i??s.g);return;
+ case 'manageMods':{const i=a.i??s.g;if(await ensureSelected(i))manageMods(i);return;}
  case 'showMod':modPane(a.i);return;
- case 'installMod':{const g=s.games[a.i];if(g&&await request('mod.install',{id:g.id,projectId:a.projectId}))downloads();return}
+ case 'installMod':{const id=s.games[a.i]?.id;
+  if(id!=null&&await ensureSelected(a.i)&&await request('mod.install',{id,projectId:a.projectId}))downloads();return}
  case 'toggleMod':{const g=s.games[a.i];if(g&&await request('mod.toggle',{id:g.id,name:a.name})){manageMods(a.i);render()}return}
  case 'removeMod':{const g=s.games[a.i];if(g)confirmBox('移除模组？',a.name,'confirmRemoveMod',{id:g.id,name:a.name,i:a.i});return}
  case 'confirmRemoveMod':if(await request('mod.remove',{id:a.id,name:a.name})){manageMods(a.i);render()}return;
@@ -361,12 +440,15 @@ async function perform(cmd,a={}){
 }
 document.addEventListener('click',e=>{
  const b=e.target.closest('[data-c]');if(!b)return;
- try{const [cmd,a]=JSON.parse(b.dataset.c);Promise.resolve(perform(cmd,a)).catch(()=>toast('操作失败'))}catch{toast('操作失败')}
+ try{const [cmd,a]=JSON.parse(b.dataset.c);Promise.resolve(cmd==='menuPick'?pickMenu(b,a):perform(cmd,a)).catch(()=>toast('操作失败'))}catch{toast('操作失败')}
 });
 document.addEventListener('input',e=>{
  const el=e.target;
- if(el.id==='versionSearch'){const q=el.value.toLowerCase();$('versionList').innerHTML=versionRows(arr(s.versions).filter(v=>String(typeof v==='string'?v:v.name||v.id).toLowerCase().includes(q)))}
- if(el.name==='query'&&el.form?.dataset.form==='search')query=el.value;
+ if(el.id==='librarySearch'){libraryQuery=el.value;if($('libraryRows'))$('libraryRows').innerHTML=gameList('detailGame',true)}
+ if(el.id==='versionSearch'){versionLimit=30;drawVersions();$('versionList').scrollTop=0}
+ if(el.name==='query'&&el.form?.dataset.form==='search'){
+  query=el.value;clearTimeout(searchTimer);searchTimer=setTimeout(()=>searchMods(),350);
+ }
  if(el.dataset.setting&&el.type==='range')el.previousElementSibling.textContent=el.value;
 });
 document.addEventListener('change',e=>{
@@ -387,7 +469,7 @@ document.addEventListener('submit',async e=>{
   if(await request('game.create',{...draft,...data})){closePop();if(s.step===3)await step(4);else render()}break}
  case 'config':{
   const g=s.games[Number(f.dataset.index)];if(g&&await request('game.update',{id:g.id,patch:{...data,ram:Number(data.ram)}})){closePop();render()}break}
- case 'search':query=data.query;await searchMods();renderWithFocus();break;
+ case 'search':clearTimeout(searchTimer);query=data.query;await searchMods();renderWithFocus();break;
  case 'importPreview':{
   const preview=await request('import.preview',{url:data.url});if(!preview)return;
   const p=preview;pop('导入预览','<p>'+esc(p.name)+' · '+esc(p.version)+' · '+esc(p.loader)+'</p><p>'+esc(p.count)+' 个模组</p>'+btn('确认导入','importConfirm',{url:data.url},'Download','primary'),'import');break}
