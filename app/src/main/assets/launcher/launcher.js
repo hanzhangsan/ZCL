@@ -69,6 +69,23 @@ function request(action,args={}){
   catch(e){pending.get(id)?.(null);pending.delete(id);toast('操作失败')}
  });
 }
+// A state update between pointerdown and click must not detach the target.
+const activePointers=new Set();
+let redrawPending=false;
+function redrawState(){
+ if(activePointers.size){redrawPending=true;return}
+ redrawPending=false;
+ renderWithFocus();
+ if(dlg.open)refreshLive();
+}
+function finishPointer(e){
+ activePointers.delete(e.pointerId);
+ if(!activePointers.size&&redrawPending)setTimeout(()=>{if(redrawPending)redrawState()},0);
+}
+document.addEventListener('pointerdown',e=>activePointers.add(e.pointerId),true);
+document.addEventListener('pointerup',finishPointer,true);
+document.addEventListener('pointercancel',finishPointer,true);
+window.addEventListener('blur',()=>{activePointers.clear();if(redrawPending)redrawState()});
 function receive(event){
  let msg;try{msg=typeof event.data==='string'?JSON.parse(event.data):event.data}catch{return}
  if(msg?.type==='state'&&msg.data){
@@ -84,7 +101,7 @@ function receive(event){
    if(completed){authPending=false;if(modal==='auth')closePop();if(s.step===2)step(3)}
   }
   if(first){restore(s.snapshot);renderWithFocus()}
-  else {renderWithFocus();if(dlg.open)refreshLive()}
+  else redrawState();
   return
  }
  if(msg?.type==='operationError'){toast(msg.message||msg.error||msg.data?.message||'操作失败');return}
